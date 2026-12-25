@@ -5,6 +5,7 @@ Release notes, newest first.
 The road now runs beside the sea, with a beach and the sunset on the water.
 Hard braking leaves tyre marks on the road.
 The tyres look like black rubber, no longer pale from behind.
+The game opens with its own picture and name.
 
 ## 1.1.0 (2026-12-25)
 Your speed turns red when you are too fast for the bend ahead.

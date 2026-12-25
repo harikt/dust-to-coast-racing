@@ -28,7 +28,7 @@ public static class DesertBuilder
         Lighting();
         World(world);
         Scenery(world);
-        var model = Car(); model.gameObject.AddComponent<CarDamage>(); Marks(model); CarKit.Fit(model); var rivals = Rivals(model);
+        var model = Car(); model.gameObject.AddComponent<CarDamage>(); Marks(model); CarKit.Fit(model); var rivals = Rivals(model); Coast(world);
         var car = model.gameObject.AddComponent<PlayerCar>(); car.view = model;
         var cam = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener)) { tag = "MainCamera" }.GetComponent<Camera>();
         cam.nearClipPlane = .3f; cam.farClipPlane = 1200; cam.allowHDR = false;
@@ -324,6 +324,47 @@ public static class DesertBuilder
         }
     }
 
+    // Sand over the ground near the shore, and the sea. Both start past the point where cars are stopped.
+    static void Coast(Transform root)
+    {
+        var sand = new Material(Load<Shader>(Art + "Sand.shader")); sand.SetTexture("_BaseMap", Load<Texture2D>(Art + "dry_ground_rocks_diff.jpg")); Save(sand, "Sand.mat");
+        var sea = Save(new Material(Load<Shader>(Art + "Sea.shader")), "Sea.mat");
+        const int step = 5, from = 260, to = 460, tile = 140;
+        float Amount(float x, float z) => Track.SStep(-38, -14, Track.Offshore(x, z)) * (1 - Track.SStep(2.5f, 5, Track.Height(x, z) - Track.Sea));
+        for (int z0 = -700; z0 < 700; z0 += tile)
+        {
+            // The same triangles as the terrain, so that the sand lies exactly on it.
+            var p = new List<Vector3>(); var uv = new List<Vector2>(); var much = new List<Vector2>(); var ix = new List<int>();
+            for (int z = z0; z < z0 + tile; z += step) for (int x = from; x < to; x += step)
+            {
+                if (Track.Height(x, z) < Track.Sea - 1.5f || Amount(x, z) + Amount(x + step, z) + Amount(x, z + step) + Amount(x + step, z + step) <= 0) continue;
+                int a = p.Count;
+                for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++)
+                {
+                    float u = x + i * step, v = z + j * step;
+                    p.Add(Track.ToUnity(u, TerrainY(u, v), v)); uv.Add(new Vector2(u, v) * .27f); much.Add(new Vector2(Amount(u, v), 0));
+                }
+                ix.AddRange(new[] { a, a + 2, a + 1, a + 1, a + 2, a + 3 });
+            }
+            if (p.Count == 0) continue;
+            var m = MakeMesh("TerrainSand", p, uv, ix, TerrainNormal); m.SetUVs(1, much); EditorUtility.SetDirty(m);
+            Add(root, "TerrainSand", m, sand, false);
+        }
+        // Fine columns at the shore, then wide ones out to the horizon.
+        var cols = new List<float>(); for (int o = -40; o <= 40; o += 4) cols.Add(o); cols.AddRange(new float[] { 70, 150, 400, 900, 1700 });
+        for (int z0 = -1500; z0 < 1500; z0 += 300)
+        {
+            var p = new List<Vector3>(); var uv = new List<Vector2>(); var ix = new List<int>(); int w = cols.Count, rows = Mathf.Abs(z0 + 150) < 750 ? 60 : 10;
+            for (int j = 0; j <= rows; j++) for (int i = 0; i < w; i++)
+            {
+                float z = z0 + 300f * j / rows, x = z >= -700 && z <= 700 ? cols[i] - Track.Offshore(0, z) : cols[i] + 370;
+                p.Add(Track.ToUnity(x, Track.Sea, z)); uv.Add(new Vector2(Mathf.Clamp(Track.Sea - Track.Height(x, z), -1, 9), 0));
+                if (j < rows && i < w - 1) { int a = j * w + i; ix.AddRange(new[] { a, a + w, a + 1, a + 1, a + w, a + w + 1 }); }
+            }
+            Add(root, "TerrainSea", MakeMesh("TerrainSea", p, uv, ix, _ => Vector3.up), sea, false);
+        }
+    }
+
     // The coarse grid is sunk near the road, where the finer verge strips cover it.
     static float TerrainY(float x, float z) => Track.Height(x, z) - 1.6f * (1 - Track.SStep(12, 20, Track.Locate(x, z).d));
     static Vector3 TerrainNormal(Vector3 u)
@@ -365,12 +406,14 @@ public static class DesertBuilder
                 var g = Add(root, file, mesh, mat, true).transform; g.gameObject.layer = tree ? PlayerCar.TreeLayer : PlayerCar.RockLayer;
                 g.GetComponent<MeshRenderer>().meshLodSelectionBias = 1;
                 g.localScale = Vector3.one * k; float yaw = R(0, 360); g.rotation = Quaternion.Euler(tree ? 0 : R(-11, 11), yaw, tree ? 0 : R(-11, 11));
-                if (Track.Locate(x, z).d < 32)
+                bool wet = Track.Height(x, z) < Track.Sea + .4f; // nothing stands in the sea
+                if (!wet && Track.Locate(x, z).d < 32)
                 {
                     var e = mesh.bounds.size * k; var kind = tree ? Solids.Kind.Tree : e.y * .82f < .32f ? Solids.Kind.Bump : Solids.Kind.Rock;
                     items.Add(new Solids.Item { x = x, z = z, yaw = -yaw * Mathf.Deg2Rad, a = tree ? .26f : e.x * .42f, b = tree ? .26f : e.z * .42f, kind = kind });
                 }
                 g.position = Track.ToUnity(x, Track.Height(x, z) - (tree ? .08f : s * .16f) - mesh.bounds.min.y * k, z);
+                if (wet) UnityEngine.Object.DestroyImmediate(g.gameObject);
             }
         }
 

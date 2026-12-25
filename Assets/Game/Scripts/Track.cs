@@ -15,6 +15,8 @@ public static class Track
     public static readonly float[] Line, LineK;
     /// Side needing a guard rail at each sample: +1 left, -1 right, 0 none.
     public static readonly int[] RailSide;
+    /// Height of the water at the coast. Only the view uses it: cars are stopped 24 m from the middle of the road, before the beach ends.
+    public static readonly float Sea;
 
     public struct Loc { public int i; public float s, lat, d, y; }
 
@@ -91,6 +93,8 @@ public static class Track
             for (int k = -14; k <= 14; k += 2) { float q = K[Mod(i + k)]; if (Mathf.Abs(q) > Mathf.Abs(m)) m = q; }
             RailSide[i] = Mathf.Abs(m) > 1f / 125 ? -Math.Sign(m) : 0;
         }
+
+        Sea = 99; for (int i = 0; i < N; i++) if (Offshore(X[i], Z[i]) > -130) Sea = Mathf.Min(Sea, Y[i] - 2.5f);
 
         Line = new float[N]; LineK = new float[N]; RacingLine();
 
@@ -169,6 +173,16 @@ public static class Track
         return (float)(h * fade);
     }
 
+    /// Metres past the shoreline, which runs along the +x side of the circuit; negative is inland.
+    public static float Offshore(float x, float z) => x - (352 + 38 * SStep(80, 230, z) + 6 * Mathf.Sin(z / 47));
+
+    /// The ground with the beach and sea bed. The road's own height comes from Base, so the coast does not change the circuit.
+    static float Ground(float x, float z)
+    {
+        float h = Base(x, z), o = Offshore(x, z);
+        return o < -45 ? h : Mathf.Lerp(h, Sea - Mathf.Min(6, o < 0 ? .07f * o : .09f * o), SStep(-45, -8, o));
+    }
+
     public static Loc Locate(float x, float z)
     {
         int gi = Mathf.Clamp(Mathf.FloorToInt(x / Cell + Grid / 2), 0, Grid - 1), gj = Mathf.Clamp(Mathf.FloorToInt(z / Cell + Grid / 2), 0, Grid - 1);
@@ -190,6 +204,6 @@ public static class Track
     {
         Loc o = Locate(x, z);
         if (o.d <= Half) return o.y;
-        return Mathf.Lerp(o.y - .1f * SStep(Half, Half + 1.5f, o.d), Base(x, z), SStep(10, 48, o.d));
+        return Mathf.Lerp(o.y - .1f * SStep(Half, Half + 1.5f, o.d), Ground(x, z), SStep(10, 48, o.d));
     }
 }

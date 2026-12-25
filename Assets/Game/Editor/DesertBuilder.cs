@@ -623,6 +623,12 @@ public static class DesertBuilder
                 m.SetTexture("_BaseMap", null); m.SetColor("_BaseColor", new Color(.05f, .05f, .05f)); m.SetFloat("_Smoothness", .1f);
                 m.SetFloat("_EnvironmentReflections", 0); m.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF"); m.SetFloat("_SpecularHighlights", 0); m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
             }
+            // The inner metal around the wheels and under the bumper mirrored the sky too: pale patches beside the exhausts.
+            if (key == "Mechanical")
+            {
+                m.SetColor("_BaseColor", new Color(.02f, .02f, .02f)); m.SetFloat("_Metallic", 0); m.SetFloat("_Smoothness", .1f);
+                m.SetFloat("_EnvironmentReflections", 0); m.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+            }
             if (key == "Brakelight") Glow(new Color(.7f, 0, 0)); if (key == "Headlight") Glow(new Color(.54f, .74f, 1));
             return mats[key] = m;
             void Glow(Color c) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", c); m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeDirectEmission; }

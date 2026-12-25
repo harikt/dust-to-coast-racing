@@ -21,7 +21,7 @@ public class Hud : MonoBehaviour
     public static Vector2 MapPoint(float simX, float simZ) => new(.5f - simX * .00104f, .5f + simZ * .00104f);
 
     const float Window = 5;
-    static readonly Color Dark = new(0, 0, 0, .45f), Picked = new(.77f, .13f, .17f, .95f);
+    static readonly Color Dark = new(0, 0, 0, .45f), Picked = new(.77f, .13f, .17f, .95f), Go = new(.1f, .52f, .26f, 1);
     readonly float[] frames = new float[2048];
     readonly StringBuilder sb = new();
     readonly List<Action> refresh = new();
@@ -29,7 +29,7 @@ public class Hud : MonoBehaviour
     int count; float elapsed, nextText, nextMap, nextDrive;
     Font font; Transform play, map;
     Text place, speed, perf, big, list, auto, sound, message, health, brake, brakePad; Image bar; Outline speedEdge;
-    GameObject menu, finish, credits, resume;
+    GameObject menu, finish, credits, resume, leave; UnityEngine.InputSystem.InputAction backKey;
 
     void Awake()
     {
@@ -55,6 +55,14 @@ public class Hud : MonoBehaviour
         var c = Label(credits.transform, new Rect(.04f, .18f, .92f, .8f), 22); c.horizontalOverflow = HorizontalWrapMode.Wrap; c.text = creditsText ? creditsText.text : "";
         Button(credits.transform, new Rect(.4f, .04f, .2f, .12f), () => credits.SetActive(false)).text = "Close";
         credits.SetActive(false);
+        // Covers the whole screen, so that nothing behind the question can be pressed.
+        leave = Box(transform, new Rect(0, 0, 1, 1), new Color(0, 0, 0, .7f)).gameObject; var ask = Box(leave.transform, new Rect(.32f, .3f, .36f, .4f), new Color(.08f, .08f, .09f, 1)).transform;
+        Label(ask, new Rect(.05f, .5f, .9f, .42f), 38).text = "Exit the game?";
+        var yes = Button(ask, new Rect(.06f, .1f, .42f, .3f), Exit); yes.text = "Exit"; yes.fontSize = 30; yes.transform.parent.GetComponent<Image>().color = Picked;
+        var no = Button(ask, new Rect(.52f, .1f, .42f, .3f), () => leave.SetActive(false)); no.text = "Stay"; no.fontSize = 30; no.transform.parent.GetComponent<Image>().color = Go;
+        leave.SetActive(false);
+        // An action, because asking for the key once a frame misses a quick press.
+        backKey = new UnityEngine.InputSystem.InputAction("Back", binding: "<Keyboard>/escape"); backKey.performed += _ => Back(); backKey.Enable();
 
         Text Pad(Rect r, string text)
         {
@@ -128,10 +136,11 @@ public class Hud : MonoBehaviour
         Row(.42f, "Steering help", new[] { "Off", "On" }, () => car.HelpOn ? 1 : 0, v => car.HelpOn = v == 1);
         Name(.305f, "Number plate"); Field(new Rect(.32f, .305f, .3f, .1f), 8, race.PlayerPlate, s => { race.PlayerPlate = CarMarks.CleanPlate(s); return race.PlayerPlate; });
         var n = Label(m, new Rect(.63f, .305f, .2f, .1f), 24); n.text = "Race no."; Field(new Rect(.83f, .305f, .13f, .1f), 2, race.PlayerNumber, s => { race.PlayerNumber = CarMarks.CleanNumber(s); return race.PlayerNumber; });
-        var go = Button(m, new Rect(.04f, .14f, .6f, .14f), race.Begin); go.text = "Start race"; go.fontSize = 36; go.transform.parent.GetComponent<Image>().color = Picked;
+        var go = Button(m, new Rect(.04f, .14f, .6f, .14f), race.Begin); go.text = "Start race"; go.fontSize = 36; go.transform.parent.GetComponent<Image>().color = Go;
         resume = Button(m, new Rect(.66f, .14f, .3f, .14f), race.CloseMenu).transform.parent.gameObject; resume.GetComponentInChildren<Text>().text = "Resume";
         sound = Button(m, new Rect(.04f, .025f, .3f, .09f), () => race.sound.Muted = !race.sound.Muted);
         Button(m, new Rect(.36f, .025f, .28f, .09f), () => credits.SetActive(true)).text = "Credits";
+        Button(m, new Rect(.66f, .025f, .3f, .09f), () => leave.SetActive(true)).text = "Exit";
 
         void Name(float y, string text) { var t = Label(m, new Rect(.04f, y, .27f, .1f), 26); t.alignment = TextAnchor.MiddleLeft; t.text = text; }
         void Row(float y, string name, string[] items, Func<int> get, Action<int> set)
@@ -179,6 +188,19 @@ public class Hud : MonoBehaviour
     }
 
     static void Show(GameObject g, bool on) { if (g.activeSelf != on) g.SetActive(on); }
+
+    static void Exit() { PlayerPrefs.Save(); Application.Quit(); }
+
+    void OnDestroy() => backKey?.Dispose();
+
+    /// The phone's Back button (Escape on a keyboard): from a race to the menu, which pauses it; in the menu it asks whether to exit.
+    void Back()
+    {
+        if (leave.activeSelf) leave.SetActive(false);
+        else if (credits.activeSelf) credits.SetActive(false);
+        else if (!race.MenuOpen) race.OpenMenu();
+        else leave.SetActive(true);
+    }
 
     static readonly Color Warn = new Color(1, .25f, .2f);
 

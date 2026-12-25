@@ -28,7 +28,7 @@ public class Hud : MonoBehaviour
     readonly List<(Race.Entry entry, RectTransform at)> dots = new();
     int count; float elapsed, nextText, nextMap, nextDrive;
     Font font; Transform play, map;
-    Text place, speed, perf, big, list, auto, sound, message, health, brake, brakePad; Image bar;
+    Text place, speed, perf, big, list, auto, sound, message, health, brake, brakePad; Image bar; Outline speedEdge;
     GameObject menu, finish, credits, resume;
 
     void Awake()
@@ -40,13 +40,13 @@ public class Hud : MonoBehaviour
         var scaler = gameObject.AddComponent<CanvasScaler>(); scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; scaler.referenceResolution = new Vector2(1560, 720); scaler.matchWidthOrHeight = 1;
         gameObject.AddComponent<GraphicRaycaster>();
         play = Group("Play");
-        place = Label(play, new Rect(.02f, .87f, .26f, .11f), 42); speed = Label(play, new Rect(.35f, .87f, .3f, .11f), 42);
+        place = Label(play, new Rect(.02f, .87f, .26f, .11f), 42); speed = Label(play, new Rect(.35f, .87f, .3f, .11f), 42); speedEdge = speed.gameObject.AddComponent<Outline>(); speedEdge.effectDistance = new Vector2(2, -2); speedEdge.enabled = false;
         perf = Label(play, new Rect(.02f, .8f, .26f, .07f), 24); big = Label(play, new Rect(.3f, .52f, .4f, .25f), 140);
         Button(play, new Rect(.7f, .88f, .09f, .1f), race.OpenMenu).text = "Menu"; Button(play, new Rect(.8f, .88f, .09f, .1f), race.ResetPlayer).text = "Reset";
         auto = Button(play, new Rect(.9f, .88f, .09f, .1f), car.ToggleAuto);
         Pad(DriveInput.Left, "<"); Pad(DriveInput.Right, ">"); brakePad = Pad(DriveInput.Brake, "Brake"); Pad(DriveInput.Gas, "Gas");
         message = Label(play, new Rect(.3f, .66f, .4f, .12f), 52);
-        brake = Label(play, new Rect(.35f, .56f, .3f, .1f), 60); brake.text = "BRAKE"; brake.color = new Color(1, .25f, .2f); brake.fontStyle = FontStyle.Bold; brake.gameObject.AddComponent<Outline>().effectDistance = new Vector2(2, -2);
+        brake = Label(play, new Rect(.35f, .56f, .3f, .1f), 60); brake.text = "BRAKE"; brake.color = Warn; brake.fontStyle = FontStyle.Bold; brake.gameObject.AddComponent<Outline>().effectDistance = new Vector2(2, -2);
         var back = Box(play, new Rect(.35f, .845f, .3f, .025f), Dark); back.raycastTarget = false;
         bar = Box(back.transform, new Rect(0, 0, 1, 1), Color.green); bar.raycastTarget = false;
         health = Label(play, new Rect(.35f, .8f, .3f, .04f), 20);
@@ -180,6 +180,8 @@ public class Hud : MonoBehaviour
 
     static void Show(GameObject g, bool on) { if (g.activeSelf != on) g.SetActive(on); }
 
+    static readonly Color Warn = new Color(1, .25f, .2f);
+
     void LateUpdate()
     {
         float dt = Time.unscaledDeltaTime;
@@ -196,7 +198,10 @@ public class Hud : MonoBehaviour
         bool counting = race.State == Race.Phase.Count, over = race.State == Race.Phase.Finished;
         big.text = counting ? race.Countdown > 3 ? "Ready" : Mathf.CeilToInt(race.Countdown).ToString() : race.Clock < 1 ? "GO" : "";
         brakePad.text = race.State == Race.Phase.Run && !race.Me.Down && car.Sim.WillReverse ? "Reverse" : "Brake";
-        string back = race.ReturnText; message.text = over ? "" : back != "" ? back : race.Message; Show(finish, over); Show(brake.gameObject, car.TooFast && race.State == Race.Phase.Run && !race.Me.Down);
+        string back = race.ReturnText; message.text = over ? "" : back != "" ? back : race.Message; Show(finish, over);
+        // Too fast for the bend ahead: say so, and turn the speed red until it is safe.
+        bool fast = car.TooFast && race.State == Race.Phase.Run && !race.Me.Down;
+        Show(brake.gameObject, fast); speed.color = fast ? Warn : Color.white; speedEdge.enabled = fast;
         if (!race.MenuOpen && Time.unscaledTime >= nextMap)
         {
             nextMap = Time.unscaledTime + .1f; if (dots.Count == 0) MakeDots();

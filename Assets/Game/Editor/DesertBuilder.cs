@@ -110,7 +110,7 @@ public static class DesertBuilder
 
     static void PlayerSetup()
     {
-        PlayerSettings.companyName = "Tanvish Tech"; PlayerSettings.productName = "Dust to Coast"; AppIcon.Apply(); NoAnalytics();
+        PlayerSettings.companyName = "Tanvish Technologies"; PlayerSettings.productName = "Dust to Coast"; AppIcon.Apply(); NoAnalytics();
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.tanvish.carracing");
         PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;

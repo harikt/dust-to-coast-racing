@@ -20,7 +20,7 @@ Short commands for macOS (they need `pnpm`, and the project must be closed in Un
 | `pnpm apk:install` | Builds it and installs it on the phone connected by USB. Add `last` to install the last build again |
 
 **Game > Build desert scene** rebuilds the scene and everything in `Assets/Game/Generated`.
-`Tools/make_sounds.py` remakes the sounds (needs numpy, scipy and ffmpeg).
+`Tools/make_sounds.py` remakes the sounds (needs numpy, scipy and ffmpeg). `Tools/make_signs.py` draws the road signs.
 
 ## Controls
 Touch buttons, arrow keys or WASD, or a gamepad. Holding the brake after the car has stopped reverses.

@@ -78,6 +78,9 @@ public class Driver
         float tx = Track.X[q] + Track.TZ[q] * line - s.x, tz = Track.Z[q] - Track.TX[q] * line - s.z, a = Mathf.Atan2(tx, tz) - s.h;
         steerAngle = Mathf.Atan(2 * 2.8f * Mathf.Sin(a) / Mathf.Sqrt(tx * tx + tz * tz));
         gas = Mathf.Clamp01((target - v) * .6f); brake = v > 1 ? Mathf.Clamp01((v - target) * .28f) : 0;
+        // Full braking while turning spins the car. It matters where a fast road bends before the braking point, with cars close together.
+        if (Track.BendBrake < 1 && v > 20)
+            brake = Mathf.Min(brake, Mathf.Lerp(1, Track.BendBrake, Mathf.InverseLerp(.0003f, .0012f, Mathf.Abs(Track.K[Track.Mod(i)])))) * (1 - .7f * Mathf.InverseLerp(.1f, .25f, s.slip));
     }
 
     /// Speed at which the bends ahead can be taken: along the racing line, or following the middle of the road.

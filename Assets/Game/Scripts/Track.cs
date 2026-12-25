@@ -8,31 +8,71 @@ public static class Track
 {
     public const float Half = 6f, Rail = 7.5f;
     public const int StartIndex = 40;
-    public static readonly int N;
-    public static readonly float Length, Ds;
-    public static readonly float[] X, Y, Z, TX, TZ, K;
+    // The circuit in use. All of this is replaced by Use().
+    public static int N { get; private set; }
+    public static float Length { get; private set; }
+    public static float Ds { get; private set; }
+    public static float[] X, Y, Z, TX, TZ, K;
     /// Racing line: sideways offset (+ is left) and its curvature at each sample.
-    public static readonly float[] Line, LineK;
+    public static float[] Line, LineK;
     /// Side needing a guard rail at each sample: +1 left, -1 right, 0 none.
-    public static readonly int[] RailSide;
+    public static int[] RailSide;
     /// Height of the water at the coast. Only the view uses it: cars are stopped 24 m from the middle of the road, before the beach ends.
-    public static readonly float Sea;
+    public static float Sea { get; private set; }
 
     public struct Loc { public int i; public float s, lat, d, y; }
 
-    static readonly double[,] P =
+    /// What makes one circuit. Mesas are flat-topped hills with steep sides: x, z, height, radius.
+    class Circuit
+    {
+        public string name; public double[,] points, hills, mesas = new double[0, 4]; public bool coast; public float map, fadeFrom = 560, fadeTo = 690, bendBrake = 1;
+        public Data data; // worked out when first used
+    }
+    class Data { public int n; public float length, ds, sea; public float[] x, y, z, tx, tz, k, line, lineK; public int[] rail; public short[] grid; }
+
+    static readonly double[,] CoastPoints =
     {
         {0,-300},{170,-320},{300,-230},{310,-80},{200,20},{230,150},{340,260},{270,380},
         {90,400},{-40,310},{-120,190},{-280,210},{-390,90},{-340,-70},{-210,-120},{-150,-240}
     };
-    static readonly double[,] Hills =
+    static readonly double[,] CoastHills =
     {
         {60,-120,26,75},{90,250,34,85},{-230,30,30,70},{430,60,46,95},{-190,400,50,110},
         {-430,-260,55,130},{180,-470,40,100},{470,430,45,110},{-560,200,48,100}
     };
 
+    static readonly double[,] PassPoints =
+    {
+        {167,-352},{-53,-359},{-264,-343},{-396,-264},{-414,-141},{-326,-62},{-194,-88},{-84,-180},{13,-123},{-40,0},{-176,62},{-326,79},
+        {-431,167},{-405,308},{-264,361},{-123,282},{18,317},{150,264},{158,132},{273,53},{387,79},{466,-18},{431,-176},{326,-308}
+    };
+
+    static readonly Circuit[] circuits =
+    {
+        new() { name = "The Coast", points = CoastPoints, hills = CoastHills, coast = true, map = .00104f },
+        new()
+        {
+            name = "The Pass", points = PassPoints, map = .00098f, fadeFrom = 720, fadeTo = 830, bendBrake = .3f,
+            hills = new double[,] { {-330,280,17,215} },
+            mesas = new double[,]
+            {
+                {190,-150,48,105},{-210,-215,34,66},{330,240,46,90},{-510,20,40,75},{-60,480,42,85},{520,230,50,100},{-470,-440,45,90},{100,-520,40,95},{-100,170,26,55},{-335,205,30,52},
+                {-560,330,58,100},{640,-120,60,110},{-650,-200,55,110},{-260,610,62,110},{270,560,50,100},{-250,-600,55,105},{600,-420,58,120},{-680,120,50,80}
+            }
+        }
+    };
+    public static int Count => circuits.Length;
+    public static string Name(int c) => circuits[c].name;
+    /// Which circuit is in use, and what belongs to it.
+    public static int Current { get; private set; } = -1;
+    public static bool HasCoast => circuits[Current].coast;
+    /// The hardest that rivals and the autopilot brake while turning (1 = no limit).
+    public static float BendBrake => circuits[Current].bendBrake;
+    /// Size of a metre on the small map (which is 1 wide), so that each circuit fills it.
+    public static float MapScale => circuits[Current].map;
+
     const int Cell = 10, Grid = 150;
-    static readonly short[] grid = new short[Grid * Grid];
+    static double[,] P, Hills, Mesas; static short[] grid; static float fadeFrom, fadeTo; static bool coast;
 
     public static Vector3 ToUnity(float x, float y, float z) => new Vector3(-x, y, z);
     public static int Mod(int i, int n) => ((i % n) + n) % n;
@@ -41,7 +81,23 @@ public static class Track
     public static float Wrap(float d) { d %= Length; return d > Length / 2 ? d - Length : d < -Length / 2 ? d + Length : d; }
     public static float SStep(float a, float b, float x) { float t = Mathf.Clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); }
 
-    static Track()
+    static Track() => Use(0);
+
+    /// Switch to another circuit. Cars must be placed again afterwards. The first use of a circuit takes a moment to work it out.
+    public static void Use(int c)
+    {
+        c = Math.Clamp(c, 0, circuits.Length - 1); if (c == Current) return;
+        var o = circuits[c]; Current = c; P = o.points; Hills = o.hills; Mesas = o.mesas; coast = o.coast; fadeFrom = o.fadeFrom; fadeTo = o.fadeTo;
+        if (o.data == null)
+        {
+            grid = new short[Grid * Grid]; Calculate();
+            o.data = new Data { n = N, length = Length, ds = Ds, sea = Sea, x = X, y = Y, z = Z, tx = TX, tz = TZ, k = K, line = Line, lineK = LineK, rail = RailSide, grid = grid };
+            return;
+        }
+        var d = o.data; N = d.n; Length = d.length; Ds = d.ds; Sea = d.sea; X = d.x; Y = d.y; Z = d.z; TX = d.tx; TZ = d.tz; K = d.k; Line = d.line; LineK = d.lineK; RailSide = d.rail; grid = d.grid;
+    }
+
+    static void Calculate()
     {
         // Centripetal Catmull-Rom through the control points, resampled by arc length.
         int n = P.GetLength(0), div = 3000;
@@ -94,7 +150,7 @@ public static class Track
             RailSide[i] = Mathf.Abs(m) > 1f / 125 ? -Math.Sign(m) : 0;
         }
 
-        Sea = 99; for (int i = 0; i < N; i++) if (Offshore(X[i], Z[i]) > -130) Sea = Mathf.Min(Sea, Y[i] - 2.5f);
+        Sea = coast ? 99 : -99; if (coast) for (int i = 0; i < N; i++) if (Offshore(X[i], Z[i]) > -130) Sea = Mathf.Min(Sea, Y[i] - 2.5f);
 
         Line = new float[N]; LineK = new float[N]; RacingLine();
 
@@ -163,18 +219,26 @@ public static class Track
     /// Terrain height before the road is cut into it.
     public static float Base(float fx, float fz)
     {
-        double x = fx, z = fz, fade = 1 - SStep(560, 690, (float)Math.Sqrt(x * x + z * z));
+        double x = fx, z = fz, fade = 1 - SStep(fadeFrom, fadeTo, (float)Math.Sqrt(x * x + z * z));
         double h = 7 * Noise(x / 230 + 9, z / 230) + 2.2 * Noise(x / 70, z / 70 + 5) + .35 * Noise(x / 14, z / 14);
         for (int k = 0; k < Hills.GetLength(0); k++)
         {
             double a = x - Hills[k, 0], b = z - Hills[k, 1], q = Math.Sqrt(a * a + b * b) / Hills[k, 3];
             if (q < 2.2) h += Hills[k, 2] * Math.Exp(-q * q * 1.6) * (1 + .28 * Noise(x / 22, z / 22) + .13 * Noise(x / 8, z / 8));
         }
+        for (int k = 0; k < Mesas.GetLength(0); k++)
+        {
+            double a = x - Mesas[k, 0], b = z - Mesas[k, 1], q = Math.Sqrt(a * a + b * b) / Mesas[k, 3];
+            if (q > 1.45) continue;
+            q += .16 * Noise(x / 34, z / 34) + .05 * Noise(x / 11, z / 11); // uneven outline
+            // Two steps of rock with a shelf between them, and a nearly flat top.
+            h += Mesas[k, 2] * (.45 * (1 - SStep(.9f, 1.2f, (float)q)) + .55 * (1 - SStep(.5f, .72f, (float)q))) * (1 + .05 * Noise(x / 25, z / 25));
+        }
         return (float)(h * fade);
     }
 
     /// Metres past the shoreline, which runs along the +x side of the circuit; negative is inland.
-    public static float Offshore(float x, float z) => x - (352 + 38 * SStep(80, 230, z) + 6 * Mathf.Sin(z / 47));
+    public static float Offshore(float x, float z) => !coast ? -9999 : x - (352 + 38 * SStep(80, 230, z) + 6 * Mathf.Sin(z / 47));
 
     /// The ground with the beach and sea bed. The road's own height comes from Base, so the coast does not change the circuit.
     static float Ground(float x, float z)

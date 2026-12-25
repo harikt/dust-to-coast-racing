@@ -19,7 +19,8 @@ public class Solids : MonoBehaviour
     static readonly Dictionary<int, List<Item>> grid = new();
     static int Key(int i, int j) => i * 4096 + j;
 
-    void Awake() => Fill(items);
+    // Each circuit has its own list, and is switched on when it is chosen.
+    void OnEnable() => Fill(items);
 
     public static void Fill(IEnumerable<Item> list)
     {

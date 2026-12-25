@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using UnityEngine;
 using UnityEngine.Events;
@@ -14,11 +15,11 @@ public class Hud : MonoBehaviour
     public Race race;
     public int targetFps = 30;
     public TextAsset creditsText;
-    public Texture2D mapTexture;
+    public Texture2D[] mapTextures; // one for each circuit
     public Sprite dot;
 
     /// Position on the map, 0-1 from the bottom left. North (+z) is up.
-    public static Vector2 MapPoint(float simX, float simZ) => new(.5f - simX * .00104f, .5f + simZ * .00104f);
+    public static Vector2 MapPoint(float simX, float simZ) => new(.5f - simX * Track.MapScale, .5f + simZ * Track.MapScale);
 
     const float Window = 5;
     static readonly Color Dark = new(0, 0, 0, .45f), Picked = new(.77f, .13f, .17f, .95f), Go = new(.1f, .52f, .26f, 1);
@@ -50,7 +51,7 @@ public class Hud : MonoBehaviour
         var back = Box(play, new Rect(.35f, .845f, .3f, .025f), Dark); back.raycastTarget = false;
         bar = Box(back.transform, new Rect(0, 0, 1, 1), Color.green); bar.raycastTarget = false;
         health = Label(play, new Rect(.35f, .8f, .3f, .04f), 20);
-        MakeMap(); MakeBanner(); MakeFinish(); MakeMenu();
+        MakeFinish(); MakeMenu(); ShowCircuit();
         credits = Box(transform, new Rect(.1f, .08f, .8f, .84f), new Color(0, 0, 0, .95f)).gameObject;
         var c = Label(credits.transform, new Rect(.04f, .18f, .92f, .8f), 22); c.horizontalOverflow = HorizontalWrapMode.Wrap; c.text = creditsText ? creditsText.text : "";
         Button(credits.transform, new Rect(.4f, .04f, .2f, .12f), () => credits.SetActive(false)).text = "Close";
@@ -71,12 +72,23 @@ public class Hud : MonoBehaviour
         }
     }
 
+    // The map and the lettering over the start line belong to one circuit.
+    int shown = -1; readonly List<GameObject> banner = new();
+    void ShowCircuit()
+    {
+        if (shown == Track.Current) return;
+        shown = Track.Current;
+        if (map) { map.gameObject.SetActive(false); Destroy(map.gameObject); }
+        foreach (var b in banner) Destroy(b);
+        banner.Clear(); dots.Clear(); MakeMap(); map.SetSiblingIndex(finish.transform.GetSiblingIndex()); MakeBanner();
+    }
+
     // The map has its own canvas, so moving dots do not rebuild the rest of the display.
     void MakeMap()
     {
         var g = new GameObject("Map", typeof(RectTransform), typeof(Canvas)); map = g.transform;
         var t = (RectTransform)map; t.SetParent(play, false); t.anchorMin = t.anchorMax = new Vector2(1, 1); t.pivot = new Vector2(1, 1); t.anchoredPosition = new Vector2(-14, -96); t.sizeDelta = new Vector2(205, 205);
-        var i = new GameObject("Circuit").AddComponent<RawImage>(); i.texture = mapTexture; i.raycastTarget = false; Fit(i.rectTransform, map, new Rect(0, 0, 1, 1));
+        var i = new GameObject("Circuit").AddComponent<RawImage>(); i.texture = mapTextures[Track.Current]; i.raycastTarget = false; Fit(i.rectTransform, map, new Rect(0, 0, 1, 1));
         // Start and finish: a chequered bar across the circuit, with its name inside the loop.
         int q = Track.StartIndex; var at = MapPoint(Track.X[q], Track.Z[q]); var along = new Vector2(-Track.TX[q], Track.TZ[q]).normalized;
         var bar = new GameObject("StartFinish").AddComponent<Image>(); bar.color = Color.black; bar.raycastTarget = false; var b = bar.rectTransform; b.SetParent(map, false);
@@ -98,7 +110,7 @@ public class Hud : MonoBehaviour
         int q = Track.StartIndex; var at = Track.ToUnity(Track.X[q], Track.Y[q] + 5.7f, Track.Z[q]); var ahead = Track.ToUnity(Track.TX[q], 0, Track.TZ[q]).normalized;
         foreach (var look in new[] { ahead, -ahead })
         {
-            var g = new GameObject("Banner text", typeof(RectTransform), typeof(Canvas)); g.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+            var g = new GameObject("Banner text", typeof(RectTransform), typeof(Canvas)); banner.Add(g); g.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
             var t = (RectTransform)g.transform; t.sizeDelta = new Vector2(1600, 120); t.localScale = Vector3.one * .01f;
             t.SetPositionAndRotation(at - look * .2f, Quaternion.LookRotation(look)); // text reads correctly from behind its forward axis
             var text = Label(t, new Rect(0, 0, 1, 1), 90); text.text = "START  /  FINISH"; text.fontStyle = FontStyle.Bold;
@@ -129,26 +141,27 @@ public class Hud : MonoBehaviour
     void MakeMenu()
     {
         menu = Box(transform, new Rect(.02f, .03f, .58f, .94f), new Color(0, 0, 0, .82f)).gameObject; var m = menu.transform;
-        Label(m, new Rect(.04f, .88f, .92f, .11f), 44).text = "Dust to Coast Racing";
-        Row(.765f, "Rivals", Race.LevelNames, () => race.Level, v => race.Level = v);
-        Row(.65f, "Laps", new[] { "1", "3", "5" }, () => race.Laps / 2, v => race.Laps = v * 2 + 1);
-        Row(.535f, "Damage", new[] { "Off", "Respawn", "Knockout" }, () => (int)race.Damage, v => race.Damage = (Race.DamageMode)v);
-        Row(.42f, "Steering help", new[] { "Off", "On" }, () => car.HelpOn ? 1 : 0, v => car.HelpOn = v == 1);
-        Name(.305f, "Number plate"); Field(new Rect(.32f, .305f, .3f, .1f), 8, race.PlayerPlate, s => { race.PlayerPlate = CarMarks.CleanPlate(s); return race.PlayerPlate; });
-        var n = Label(m, new Rect(.63f, .305f, .2f, .1f), 24); n.text = "Race no."; Field(new Rect(.83f, .305f, .13f, .1f), 2, race.PlayerNumber, s => { race.PlayerNumber = CarMarks.CleanNumber(s); return race.PlayerNumber; });
-        var go = Button(m, new Rect(.04f, .14f, .6f, .14f), race.Begin); go.text = "Start race"; go.fontSize = 36; go.transform.parent.GetComponent<Image>().color = Go;
-        resume = Button(m, new Rect(.66f, .14f, .3f, .14f), race.CloseMenu).transform.parent.gameObject; resume.GetComponentInChildren<Text>().text = "Resume";
+        const float High = .088f; Label(m, new Rect(.04f, .885f, .92f, .11f), 44).text = "Dust to Coast Racing";
+        Row(.785f, "Track", Enumerable.Range(0, Track.Count).Select(Track.Name).ToArray(), () => race.Circuit, v => race.Circuit = v);
+        Row(.685f, "Rivals", Race.LevelNames, () => race.Level, v => race.Level = v);
+        Row(.585f, "Laps", new[] { "1", "3", "5" }, () => race.Laps / 2, v => race.Laps = v * 2 + 1);
+        Row(.485f, "Damage", new[] { "Off", "Respawn", "Knockout" }, () => (int)race.Damage, v => race.Damage = (Race.DamageMode)v);
+        Row(.385f, "Steering help", new[] { "Off", "On" }, () => car.HelpOn ? 1 : 0, v => car.HelpOn = v == 1);
+        Name(.285f, "Number plate"); Field(new Rect(.32f, .285f, .3f, High), 8, race.PlayerPlate, s => { race.PlayerPlate = CarMarks.CleanPlate(s); return race.PlayerPlate; });
+        var n = Label(m, new Rect(.63f, .285f, .2f, High), 24); n.text = "Race no."; Field(new Rect(.83f, .285f, .13f, High), 2, race.PlayerNumber, s => { race.PlayerNumber = CarMarks.CleanNumber(s); return race.PlayerNumber; });
+        var go = Button(m, new Rect(.04f, .13f, .6f, .135f), race.Begin); go.text = "Start race"; go.fontSize = 36; go.transform.parent.GetComponent<Image>().color = Go;
+        resume = Button(m, new Rect(.66f, .13f, .3f, .135f), race.CloseMenu).transform.parent.gameObject; resume.GetComponentInChildren<Text>().text = "Resume";
         sound = Button(m, new Rect(.04f, .025f, .3f, .09f), () => race.sound.Muted = !race.sound.Muted);
         Button(m, new Rect(.36f, .025f, .28f, .09f), () => credits.SetActive(true)).text = "Credits";
         Button(m, new Rect(.66f, .025f, .3f, .09f), () => leave.SetActive(true)).text = "Exit";
 
-        void Name(float y, string text) { var t = Label(m, new Rect(.04f, y, .27f, .1f), 26); t.alignment = TextAnchor.MiddleLeft; t.text = text; }
+        void Name(float y, string text) { var t = Label(m, new Rect(.04f, y, .27f, High), 26); t.alignment = TextAnchor.MiddleLeft; t.text = text; }
         void Row(float y, string name, string[] items, Func<int> get, Action<int> set)
         {
             Name(y, name); float w = .64f / items.Length;
             for (int i = 0; i < items.Length; i++)
             {
-                int k = i; var t = Button(m, new Rect(.32f + i * w, y, w - .01f, .1f), () => { set(k); Refresh(); }); t.text = items[i];
+                int k = i; var t = Button(m, new Rect(.32f + i * w, y, w - .01f, High), () => { set(k); Refresh(); }); t.text = items[i];
                 var box = t.transform.parent.GetComponent<Image>(); refresh.Add(() => box.color = get() == k ? Picked : new Color(1, 1, 1, .14f));
             }
         }
@@ -206,7 +219,7 @@ public class Hud : MonoBehaviour
 
     void LateUpdate()
     {
-        float dt = Time.unscaledDeltaTime;
+        float dt = Time.unscaledDeltaTime; ShowCircuit();
         if (Time.unscaledTime >= nextDrive && !race.MenuOpen && race.State == Race.Phase.Run)
         {
             // Once a second: what the player is doing and where. lat = metres from the middle of the road, + is left.

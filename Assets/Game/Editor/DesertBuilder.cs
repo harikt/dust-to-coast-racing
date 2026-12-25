@@ -16,6 +16,8 @@ public static class DesertBuilder
 {
     const string Art = "Assets/Game/Art/", Gen = "Assets/Game/Generated/", ScenePath = "Assets/Game/Desert.unity";
     static int meshCount;
+    static string prefix = ""; // put before the file names of every circuit after the first
+    static readonly Dictionary<string, (Mesh, Material)> singles = new();
 
     [MenuItem("Game/Build desert scene")]
     public static void Build()
@@ -24,7 +26,7 @@ public static class DesertBuilder
         meshCount = 0; shell.Clear();
         ImportSettings(); QualityForPhone(); PlayerSetup();
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-        var world = new GameObject("World").transform;
+        Track.Use(0); prefix = ""; singles.Clear(); var world = new GameObject("World " + Track.Name(0)).transform;
         Lighting();
         World(world);
         Scenery(world);
@@ -40,12 +42,20 @@ public static class DesertBuilder
         car.transform.SetPositionAndRotation(Track.ToUnity(Track.X[s], Track.Y[s] + .015f, Track.Z[s]), Quaternion.LookRotation(Track.ToUnity(Track.TX[s], 0, Track.TZ[s])));
         cam.transform.position = car.transform.TransformPoint(0, 1.5f, -5.5f); cam.transform.LookAt(car.transform.TransformPoint(0, .92f, 4));
         var race = new GameObject("Race").AddComponent<Race>(); race.player = car; race.rivals = rivals;
-        var hud = new GameObject("Hud").AddComponent<Hud>(); hud.car = car; hud.race = race; hud.creditsText = Load<TextAsset>("Assets/Game/CREDITS.txt"); hud.mapTexture = CircuitMap(); hud.dot = Dot();
+        var hud = new GameObject("Hud").AddComponent<Hud>(); hud.car = car; hud.race = race; hud.creditsText = Load<TextAsset>("Assets/Game/CREDITS.txt"); var maps = new List<Texture2D> { CircuitMap() }; hud.dot = Dot();
         race.sound = Sound(); race.effects = Effects();
         race.marks = new GameObject("TyreMarks").AddComponent<TyreMarks>(); race.marks.material = Save(new Material(Load<Shader>(Art + "TyreMarks.shader")), "TyreMarks.mat");
         var bench = new GameObject("Bench").AddComponent<Bench>(); bench.car = car; bench.race = race;
         var events = new GameObject("EventSystem", typeof(UnityEngine.EventSystems.EventSystem), typeof(UnityEngine.InputSystem.UI.InputSystemUIInputModule));
-        Check(car);
+        // The other circuits: the same steps, with their own files. They are saved switched off.
+        var worlds = new List<GameObject> { world.gameObject };
+        for (int c = 1; c < Track.Count; c++)
+        {
+            Track.Use(c); prefix = $"Track{c}_"; var w = new GameObject("World " + Track.Name(c)).transform; worlds.Add(w.gameObject);
+            World(w); Scenery(w); Signs(w); if (Track.HasCoast) Coast(w); maps.Add(CircuitMap());
+        }
+        Track.Use(0); prefix = ""; race.worlds = worlds.ToArray(); hud.mapTextures = maps.ToArray();
+        Check(car); Debug.Log("All circuits: " + Stats()); foreach (var w in worlds.Skip(1)) w.SetActive(false);
         EditorSceneManager.SaveScene(scene, ScenePath);
         EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
         AssetDatabase.SaveAssets();
@@ -180,7 +190,7 @@ public static class DesertBuilder
 
     internal static T Save<T>(T o, string name) where T : UnityEngine.Object
     {
-        AssetDatabase.CreateAsset(o, Gen + name); // replaces an existing file
+        AssetDatabase.CreateAsset(o, Gen + prefix + name); // replaces an existing file
         return o;
     }
 
@@ -224,14 +234,14 @@ public static class DesertBuilder
 
     static void World(Transform root)
     {
-        var ground = Simple("Ground", new Color(.8f, .92f, 1f), Load<Texture2D>(Art + "dry_ground_rocks_diff.jpg"));
+        var ground = Simple("Ground", Track.Current == 0 ? new Color(.8f, .92f, 1f) : new Color(.88f, .8f, .75f), Load<Texture2D>(Art + "dry_ground_rocks_diff.jpg"));
         var road = Simple("Road", new Color(.66f, .72f, .8f), Load<Texture2D>(Art + "asphalt_04_diff.jpg"));
         var white = Lit("PaintWhite", new Color(.62f, .6f, .55f), 0, .2f); var yellow = Lit("PaintYellow", new Color(.68f, .42f, .07f), 0, .2f);
         var steel = Lit("Steel", new Color(.6f, .6f, .56f), .7f, .5f); steel.SetFloat("_Cull", 0);
         var wood = Lit("Post", new Color(.42f, .35f, .27f), 0, .1f);
 
         // Terrain in tiles, so tiles behind the camera are not drawn.
-        const int S = 700, step = 5, tile = 28;
+        const int step = 5, tile = 28; int S = Track.Current == 0 ? 700 : 840;
         int cells = S * 2 / step;
         for (int tj = 0; tj < cells; tj += tile) for (int ti = 0; ti < cells; ti += tile)
         {
@@ -436,7 +446,7 @@ public static class DesertBuilder
         var mat = new Material(Shader.Find("Universal Render Pipeline/Unlit")); mat.SetTexture("_BaseMap", Load<Texture2D>(Art + "signs.png")); mat.SetColor("_BaseColor", new Color(.8f, .78f, .74f));
         Add(root, "Signs", m, Save(mat, "Signs.mat"), false);
         Boxes("SignPosts", root, boxes, Lit("SignPost", new Color(.4f, .4f, .4f), .3f, .3f));
-        var solids = UnityEngine.Object.FindAnyObjectByType<Solids>(); solids.items = solids.items.Concat(solid).ToArray();
+        var solids = root.GetComponentInChildren<Solids>(); solids.items = solids.items.Concat(solid).ToArray();
 
         (Vector3 p, Quaternion r) Place(int i, float lat)
         {
@@ -462,11 +472,18 @@ public static class DesertBuilder
 
     static void Scenery(Transform root)
     {
-        var solids = new GameObject("Solids").AddComponent<Solids>(); var items = new List<Solids.Item>();
+        var solids = new GameObject("Solids").AddComponent<Solids>(); solids.transform.SetParent(root, false); var items = new List<Solids.Item>();
         var rnd = new System.Random(11); float R(float a, float b) => a + (b - a) * (float)rnd.NextDouble();
         Scatter("namaqualand_boulder_03", 90, 10.5f, 60, .4f, 2.6f, false);
         Scatter("namaqualand_boulder_05", 90, 10.5f, 60, .4f, 2.6f, false);
         Scatter("quiver_tree_02", 30, 13, 70, 3.2f, 6, true);
+        if (Track.Current == 1)
+        {
+            // The Pass is longer and rockier: more of everything, and boulders as big as a house well back from the road.
+            Scatter("namaqualand_boulder_03", 45, 10.5f, 60, .4f, 2.6f, false); Scatter("namaqualand_boulder_05", 45, 10.5f, 60, .4f, 2.6f, false);
+            Scatter("quiver_tree_02", 16, 13, 70, 3.2f, 6, true);
+            Scatter("namaqualand_boulder_03", 26, 27, 75, 4, 9, false); Scatter("namaqualand_boulder_05", 26, 27, 75, 4, 9, false);
+        }
 
         solids.items = items.ToArray(); Debug.Log($"Solids: {items.Count(i => i.kind == Solids.Kind.Rock)} rocks, {items.Count(i => i.kind == Solids.Kind.Bump)} low stones, {items.Count(i => i.kind == Solids.Kind.Tree)} trees");
 
@@ -480,7 +497,7 @@ public static class DesertBuilder
                 float x = Track.X[i] + Track.TZ[i] * o, z = Track.Z[i] - Track.TX[i] * o;
                 if (Track.Locate(x, z).d < min - .3f) continue;
                 float s = tree ? R(small, big) : small + (big - small) * Mathf.Pow(R(0, 1), 3), k = s / size;
-                var g = Add(root, file, mesh, mat, true).transform; g.gameObject.layer = tree ? PlayerCar.TreeLayer : PlayerCar.RockLayer;
+                var g = Add(root, file, mesh, mat, true).transform; g.gameObject.layer = tree || small >= 4 ? PlayerCar.TreeLayer : PlayerCar.RockLayer;
                 g.GetComponent<MeshRenderer>().meshLodSelectionBias = 1;
                 g.localScale = Vector3.one * k; float yaw = R(0, 360); g.rotation = Quaternion.Euler(tree ? 0 : R(-11, 11), yaw, tree ? 0 : R(-11, 11));
                 bool wet = Track.Height(x, z) < Track.Sea + .4f; // nothing stands in the sea
@@ -496,13 +513,14 @@ public static class DesertBuilder
 
         (Mesh, Material) Single(string file, bool twoSided)
         {
+            if (singles.TryGetValue(file, out var made)) return made; // shared by all circuits
             var src = Load<GameObject>(Art + file + ".glb"); var parts = src.GetComponentsInChildren<MeshFilter>();
             var m = new Mesh { name = file, indexFormat = IndexFormat.UInt32 };
             m.CombineMeshes(parts.Select(f => new CombineInstance { mesh = f.sharedMesh, transform = f.transform.localToWorldMatrix }).ToArray(), true, true);
             MeshUtility.Optimize(m); MeshLodUtility.GenerateMeshLods(m, -1);
             var mat = Convert(parts[0].GetComponent<MeshRenderer>().sharedMaterial, file);
             if (twoSided) mat.SetFloat("_Cull", 0);
-            return (Save(m, file + ".asset"), mat);
+            return singles[file] = (Save(m, file + ".asset"), mat);
         }
     }
 

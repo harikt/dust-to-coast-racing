@@ -23,6 +23,8 @@ public class Race : MonoBehaviour
     public CarAudio sound;
     public CrashEffects effects;
     public TyreMarks marks;
+    /// Road, ground and scenery of each circuit, in the order of Track. Only the one in use is switched on.
+    public GameObject[] worlds;
 
     public static readonly string[] LevelNames = { "Easy", "Medium", "Hard" };
     static readonly float[] LevelPace = { .8f, .91f, 1 };
@@ -31,6 +33,7 @@ public class Race : MonoBehaviour
 
     // Menu choices. They are remembered, and take effect when a race starts.
     public int Level { get => PlayerPrefs.GetInt("level", 1); set => PlayerPrefs.SetInt("level", value); }
+    public int Circuit { get => Mathf.Clamp(PlayerPrefs.GetInt("track", 0), 0, Track.Count - 1); set => PlayerPrefs.SetInt("track", value); }
     public int Laps { get => PlayerPrefs.GetInt("laps", 3); set => PlayerPrefs.SetInt("laps", value); }
     public DamageMode Damage { get => (DamageMode)PlayerPrefs.GetInt("damage", 1); set => PlayerPrefs.SetInt("damage", (int)value); }
     public string PlayerPlate { get => PlayerPrefs.GetString("plate", "RACER 01"); set { PlayerPrefs.SetString("plate", value); Mark(); } }
@@ -79,8 +82,16 @@ public class Race : MonoBehaviour
     /// Start a race with the menu's choices, the player driving.
     public void Begin() { player.Auto = false; Restart(); }
 
+    void UseCircuit(int c)
+    {
+        Track.Use(c);
+        for (int i = 0; i < worlds.Length; i++) if (i != c) worlds[i].SetActive(false);
+        worlds[c].SetActive(true);
+    }
+
     public void Restart()
     {
+        UseCircuit(Circuit);
         MenuOpen = false; raceLevel = Mathf.Clamp(Level, 0, 2); RaceLaps = Laps; RaceDamage = Damage;
         // Rivals start in random order with the player at the back.
         int n = rivals.Length; var grid = new int[n];

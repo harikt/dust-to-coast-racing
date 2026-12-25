@@ -1,0 +1,9 @@
+{
+  "name": "dust-to-coast-racing",
+  "private": true,
+  "description": "Short commands for the Unity project. There are no packages to install.",
+  "scripts": {
+    "apk": "bash scripts/apk.sh build",
+    "apk:install": "bash scripts/apk.sh install"
+  }
+}

@@ -1,0 +1,651 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+
+/// Generates the desert scene from code: Game > Build desert scene. Everything under
+/// Assets/Game/Generated is overwritten each time, so do not hand-edit files there.
+public static class DesertBuilder
+{
+    const string Art = "Assets/Game/Art/", Gen = "Assets/Game/Generated/", ScenePath = "Assets/Game/Desert.unity";
+    static int meshCount;
+
+    [MenuItem("Game/Build desert scene")]
+    public static void Build()
+    {
+        Directory.CreateDirectory(Gen); AssetDatabase.Refresh();
+        meshCount = 0; shell.Clear();
+        ImportSettings(); QualityForPhone(); PlayerSetup();
+        var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        var world = new GameObject("World").transform;
+        Lighting();
+        World(world);
+        Scenery(world);
+        var model = Car(); model.gameObject.AddComponent<CarDamage>(); Marks(model); CarKit.Fit(model); var rivals = Rivals(model);
+        var car = model.gameObject.AddComponent<PlayerCar>(); car.view = model;
+        var cam = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener)) { tag = "MainCamera" }.GetComponent<Camera>();
+        cam.nearClipPlane = .3f; cam.farClipPlane = 1200; cam.allowHDR = false;
+        cam.GetUniversalAdditionalCameraData().renderPostProcessing = false;
+        car.cam = cam;
+        foreach (var q in car.GetComponentsInChildren<MeshRenderer>()) q.meshLodSelectionBias = 1; // half the triangles; no visible change from the chase camera
+        // Frame the car in the saved scene too, so the editor view is useful before pressing Play.
+        int s = Track.StartIndex - 6;
+        car.transform.SetPositionAndRotation(Track.ToUnity(Track.X[s], Track.Y[s] + .015f, Track.Z[s]), Quaternion.LookRotation(Track.ToUnity(Track.TX[s], 0, Track.TZ[s])));
+        cam.transform.position = car.transform.TransformPoint(0, 1.5f, -5.5f); cam.transform.LookAt(car.transform.TransformPoint(0, .92f, 4));
+        var race = new GameObject("Race").AddComponent<Race>(); race.player = car; race.rivals = rivals;
+        var hud = new GameObject("Hud").AddComponent<Hud>(); hud.car = car; hud.race = race; hud.creditsText = Load<TextAsset>("Assets/Game/CREDITS.txt"); hud.mapTexture = CircuitMap(); hud.dot = Dot();
+        race.sound = Sound(); race.effects = Effects();
+        var bench = new GameObject("Bench").AddComponent<Bench>(); bench.car = car; bench.race = race;
+        var events = new GameObject("EventSystem", typeof(UnityEngine.EventSystems.EventSystem), typeof(UnityEngine.InputSystem.UI.InputSystemUIInputModule));
+        Check(car);
+        EditorSceneManager.SaveScene(scene, ScenePath);
+        EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+        AssetDatabase.SaveAssets();
+        Debug.Log("Desert scene built: " + Stats());
+    }
+
+    // Stops the build on empty meshes, ground facing down, or a car that is not lying flat.
+    static void Check(PlayerCar car)
+    {
+        foreach (var f in UnityEngine.Object.FindObjectsByType<MeshFilter>())
+        {
+            var m = f.sharedMesh;
+            if (!m || m.vertexCount == 0 || m.GetIndexCount(0) == 0) throw new Exception("Empty mesh on " + f.name);
+            if (!Regex.IsMatch(f.name, "^(Road|Verge|Terrain|Edge|Dashes)")) continue;
+            var v = m.vertices; var t = m.triangles; float up = 0;
+            for (int i = 0; i < t.Length; i += 3) up += Vector3.Cross(v[t[i + 1]] - v[t[i]], v[t[i + 2]] - v[t[i]]).y;
+            if (up <= 0) throw new Exception(f.name + " faces down");
+        }
+        var b = new Bounds();
+        foreach (var f in car.GetComponentsInChildren<MeshFilter>())
+        {
+            if (f.name == "Blob") continue;
+            var q = f.sharedMesh.bounds; q.center += car.transform.InverseTransformPoint(f.transform.position); b.Encapsulate(q);
+        }
+        Debug.Log($"Car size {b.size}, centre {b.center}");
+        if (b.size.z < 4 || b.size.y > 1.6f || b.min.y < -.1f) throw new Exception("Car is not lying flat: " + b);
+    }
+
+    static string Stats()
+    {
+        long tris = 0; int n = 0;
+        foreach (var f in UnityEngine.Object.FindObjectsByType<MeshFilter>()) { n++; for (int i = 0; i < f.sharedMesh.subMeshCount; i++) tris += f.sharedMesh.GetIndexCount(i, 0) / 3; }
+        return $"{n} renderers, {tris} triangles";
+    }
+
+    // ---- project settings
+
+    static void ImportSettings()
+    {
+        Tex("sky_8k.jpg", 4096, false, false); Tex("asphalt_04_diff.jpg", 1024, false, true); Tex("dry_ground_rocks_diff.jpg", 1024, false, true);
+        Tex("asphalt_04_nor.jpg", 1024, true, true); Tex("dry_ground_rocks_nor.jpg", 1024, true, true);
+        void Tex(string f, int size, bool normal, bool mips)
+        {
+            var t = (TextureImporter)AssetImporter.GetAtPath(Art + f);
+            t.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            t.sRGBTexture = !normal; t.mipmapEnabled = mips; t.maxTextureSize = size; t.anisoLevel = normal ? 2 : 4;
+            t.wrapMode = TextureWrapMode.Repeat;
+            t.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = size, format = TextureImporterFormat.ASTC_6x6 });
+            if (EditorUtility.IsDirty(t)) t.SaveAndReimport();
+        }
+    }
+
+    static void QualityForPhone()
+    {
+        var rp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/Settings/Mobile_RPAsset.asset");
+        rp.renderScale = .7f; rp.msaaSampleCount = 2; rp.supportsHDR = false; rp.shadowDistance = 45; rp.shadowCascadeCount = 1;
+        var so = new SerializedObject(rp);
+        so.FindProperty("m_MainLightShadowmapResolution").intValue = 1024;
+        so.FindProperty("m_AdditionalLightsRenderingMode").intValue = 0;
+        so.ApplyModifiedPropertiesWithoutUndo();
+        EditorUtility.SetDirty(rp);
+    }
+
+    static void PlayerSetup()
+    {
+        PlayerSettings.companyName = "Tanvish Tech"; PlayerSettings.productName = "Dust to Coast"; AppIcon.Apply(); NoAnalytics();
+        PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.tanvish.carracing");
+        PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
+        PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+        PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+        PlayerSettings.allowedAutorotateToLandscapeLeft = PlayerSettings.allowedAutorotateToLandscapeRight = true;
+        PlayerSettings.allowedAutorotateToPortrait = PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+    }
+
+    static CrashEffects Effects()
+    {
+        const int n = 64; var t = new Texture2D(n, n, TextureFormat.RGBA32, true) { name = "Puff", wrapMode = TextureWrapMode.Clamp };
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+        {
+            float r = new Vector2(x + .5f - n / 2, y + .5f - n / 2).magnitude / (n / 2), k = 1 - Track.SStep(0, 1, r);
+            t.SetPixel(x, y, new Color(1, 1, 1, k * k));
+        }
+        t.Apply(); Save(t, "Puff.asset");
+        var e = new GameObject("Effects").AddComponent<CrashEffects>();
+        e.smokeMaterial = Particle("Smoke", BlendMode.OneMinusSrcAlpha); e.sparkMaterial = Particle("Spark", BlendMode.One);
+        return e;
+        Material Particle(string name, BlendMode dst)
+        {
+            var m = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit")) { renderQueue = (int)RenderQueue.Transparent };
+            m.SetTexture("_BaseMap", t); m.SetFloat("_Surface", 1); m.SetFloat("_Blend", dst == BlendMode.One ? 2 : 0); m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha); m.SetFloat("_DstBlend", (float)dst); m.SetFloat("_ZWrite", 0);
+            m.SetOverrideTag("RenderType", "Transparent"); m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); return Save(m, name + ".mat");
+        }
+    }
+
+    static CarAudio Sound()
+    {
+        var a = new GameObject("Sound").AddComponent<CarAudio>();
+        a.engine = new[] { Clip("engine_idle"), Clip("engine_low"), Clip("engine_mid"), Clip("engine_high") };
+        a.wind = Clip("wind"); a.gravel = Clip("gravel"); a.scrape = Clip("scrape"); a.squeal = Clip("squeal");
+        a.crashBig = Clip("crash_big"); a.crashSmall = Clip("crash_small"); a.thud = Clip("thud"); a.beep = Clip("beep"); a.go = Clip("go");
+        return a;
+        // Short clips kept uncompressed: loops stay seamless and playing them costs almost nothing.
+        AudioClip Clip(string n)
+        {
+            var path = Art + "Audio/" + n + ".wav"; var i = (AudioImporter)AssetImporter.GetAtPath(path); var s = i.defaultSampleSettings;
+            if (s.compressionFormat != AudioCompressionFormat.PCM || s.loadType != AudioClipLoadType.DecompressOnLoad)
+            { s.compressionFormat = AudioCompressionFormat.PCM; s.loadType = AudioClipLoadType.DecompressOnLoad; i.defaultSampleSettings = s; i.SaveAndReimport(); }
+            return Load<AudioClip>(path);
+        }
+    }
+
+    // ---- light, sky and materials
+
+    static Transform Lighting()
+    {
+        // Sun direction measured from sky_2k.hdr, at the demo's 11 degree height.
+        float el = 11 * Mathf.Deg2Rad;
+        var dir = Track.ToUnity(.8078f * Mathf.Cos(el), Mathf.Sin(el), .5895f * Mathf.Cos(el));
+        var l = new GameObject("Sun").AddComponent<Light>();
+        l.type = LightType.Directional; l.color = new Color(1, .8f, .57f); l.intensity = 2.2f; l.shadows = LightShadows.Soft; l.shadowStrength = .9f;
+        l.transform.rotation = Quaternion.LookRotation(-dir);
+        var sky = new Material(Shader.Find("Skybox/Panoramic"));
+        sky.SetTexture("_MainTex", Load<Texture2D>(Art + "sky_8k.jpg")); sky.SetFloat("_Rotation", 180);
+        RenderSettings.skybox = Save(sky, "Sky.mat"); RenderSettings.sun = l;
+        RenderSettings.ambientMode = AmbientMode.Trilight;
+        RenderSettings.ambientSkyColor = new Color(.42f, .47f, .55f); RenderSettings.ambientEquatorColor = new Color(.45f, .4f, .33f); RenderSettings.ambientGroundColor = new Color(.24f, .19f, .13f);
+        RenderSettings.fog = true; RenderSettings.fogMode = FogMode.ExponentialSquared; RenderSettings.fogColor = new Color(.62f, .55f, .42f); RenderSettings.fogDensity = .0009f;
+        return l.transform;
+    }
+
+    static T Load<T>(string path) where T : UnityEngine.Object => AssetDatabase.LoadAssetAtPath<T>(path) ?? throw new Exception("Missing asset " + path);
+
+    internal static T Save<T>(T o, string name) where T : UnityEngine.Object
+    {
+        AssetDatabase.CreateAsset(o, Gen + name); // replaces an existing file
+        return o;
+    }
+
+    internal static Material Lit(string name, Color c, float metallic, float smooth, Texture map = null, Texture normal = null)
+    {
+        var m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { enableInstancing = true };
+        m.SetColor("_BaseColor", c); m.SetFloat("_Metallic", metallic); m.SetFloat("_Smoothness", smooth);
+        if (map) m.SetTexture("_BaseMap", map);
+        if (normal) { m.SetTexture("_BumpMap", normal); m.EnableKeyword("_NORMALMAP"); }
+        return Save(m, Regex.Replace(name, @"[^\w]+", "_") + ".mat");
+    }
+
+    // Ground and road: no normal map or reflections. Saves 3-6 ms a frame on a Galaxy M21 (see Bench).
+    static Material Simple(string name, Color c, Texture map)
+    {
+        var m = new Material(Shader.Find("Universal Render Pipeline/Simple Lit")) { enableInstancing = true };
+        m.SetColor("_BaseColor", c); m.SetTexture("_BaseMap", map); m.SetColor("_SpecColor", Color.black); m.SetFloat("_SpecularHighlights", 0); m.DisableKeyword("_SPECULAR_COLOR");
+        return Save(m, name + ".mat");
+    }
+
+    internal static GameObject Add(Transform parent, string name, Mesh mesh, Material mat, bool shadow)
+    {
+        var g = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+        g.transform.SetParent(parent, false); g.GetComponent<MeshFilter>().sharedMesh = mesh;
+        var r = g.GetComponent<MeshRenderer>(); r.sharedMaterial = mat; r.shadowCastingMode = shadow ? ShadowCastingMode.On : ShadowCastingMode.Off;
+        return g;
+    }
+
+    static Mesh MakeMesh(string name, List<Vector3> pos, List<Vector2> uv, List<int> idx, Func<Vector3, Vector3> normal = null)
+    {
+        var m = new Mesh { name = name, indexFormat = pos.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+        // Index lists are written in the demo's right-handed order; mirroring x reverses the facing.
+        for (int i = 0; i < idx.Count; i += 3) (idx[i + 1], idx[i + 2]) = (idx[i + 2], idx[i + 1]);
+        m.SetVertices(pos); m.SetUVs(0, uv); m.SetTriangles(idx, 0);
+        if (normal != null) m.SetNormals(pos.Select(normal).ToList()); else m.RecalculateNormals();
+        m.RecalculateTangents(); m.RecalculateBounds();
+        return Save(m, $"{name}_{meshCount++}.asset");
+    }
+
+    // ---- terrain, road, rails
+
+    static void World(Transform root)
+    {
+        var ground = Simple("Ground", new Color(.8f, .92f, 1f), Load<Texture2D>(Art + "dry_ground_rocks_diff.jpg"));
+        var road = Simple("Road", new Color(.66f, .72f, .8f), Load<Texture2D>(Art + "asphalt_04_diff.jpg"));
+        var white = Lit("PaintWhite", new Color(.62f, .6f, .55f), 0, .2f); var yellow = Lit("PaintYellow", new Color(.68f, .42f, .07f), 0, .2f);
+        var steel = Lit("Steel", new Color(.6f, .6f, .56f), .7f, .5f); steel.SetFloat("_Cull", 0);
+        var wood = Lit("Post", new Color(.42f, .35f, .27f), 0, .1f);
+
+        // Terrain in tiles, so tiles behind the camera are not drawn.
+        const int S = 700, step = 5, tile = 28;
+        int cells = S * 2 / step;
+        for (int tj = 0; tj < cells; tj += tile) for (int ti = 0; ti < cells; ti += tile)
+        {
+            var p = new List<Vector3>(); var uv = new List<Vector2>(); var ix = new List<int>();
+            for (int j = 0; j <= tile; j++) for (int i = 0; i <= tile; i++)
+            {
+                float x = (ti + i) * step - S, z = (tj + j) * step - S;
+                p.Add(Track.ToUnity(x, TerrainY(x, z), z)); uv.Add(new Vector2(x, z) * .27f);
+                if (i < tile && j < tile) { int a = j * (tile + 1) + i, m = tile + 1; ix.AddRange(new[] { a, a + m, a + 1, a + 1, a + m, a + m + 1 }); }
+            }
+            Add(root, "Terrain", MakeMesh("Terrain", p, uv, ix, TerrainNormal), ground, false);
+        }
+
+        // Road, verges and paint, in pieces of about 100 m.
+        const int piece = 50;
+        float[] verge = { 21, 20, 17.5f, 15, 12.5f, 10.2f, 8.2f, 6.9f, 5.9f };
+        for (int from = 0; from < Track.N; from += piece)
+        {
+            int n = Mathf.Min(piece, Track.N - from);
+            Ribbon("Road", new[] { -6f, -3, 0, 3, 6 }, (x, z, i, j) => Track.Y[i] + .015f, (x, z, o, s) => new Vector2(o / 3, s / 3), road, from, n);
+            Ribbon("VergeR", verge.Select(o => -o).ToArray(), (x, z, i, j) => Track.Height(x, z) - (j == 0 ? .7f : j == 8 ? .03f : 0), (x, z, o, s) => new Vector2(x, z) * .27f, ground, from, n);
+            Ribbon("VergeL", verge.Reverse().ToArray(), (x, z, i, j) => Track.Height(x, z) - (j == 8 ? .7f : j == 0 ? .03f : 0), (x, z, o, s) => new Vector2(x, z) * .27f, ground, from, n);
+            foreach (float o in new[] { -5.5f, 5.5f }) Ribbon("Edge", new[] { o - .07f, o + .07f }, (x, z, i, j) => Track.Y[i] + .035f, (x, z, q, s) => new Vector2(q, s), white, from, n);
+            Dashes(from, n);
+        }
+
+        for (int i = 0; i < Track.N; i++)
+        {
+            int side = Track.RailSide[i];
+            if (side == 0 || Track.RailSide[Track.Mod(i - 1)] == side) continue;
+            int c = 0; while (c < Track.N && Track.RailSide[Track.Mod(i + c)] == side) c++;
+            float[] outw = { 0, .05f, .05f, 0, .05f, .05f, 0 }, up = { .42f, .47f, .53f, .58f, .63f, .69f, .74f };
+            for (int k = 0; k < c - 1; k += piece)
+            {
+                int n = Mathf.Min(piece, c - 1 - k);
+                Ribbon("Rail", outw.Select(q => side * (Track.Rail - q)).ToArray(), (x, z, q, j) => Track.Y[q] + up[j] - .05f, (x, z, o, s) => new Vector2(s, o), steel, i + k, n, true);
+                var boxes = new List<(Vector3, Quaternion, Vector3)>();
+                for (int m = 0; m < n; m += 2)
+                {
+                    int q = Track.Mod(i + k + m); float o = side * (Track.Rail + .09f);
+                    boxes.Add((Track.ToUnity(Track.X[q] + Track.TZ[q] * o, Track.Y[q] + .2f, Track.Z[q] - Track.TX[q] * o), Quaternion.LookRotation(Track.ToUnity(Track.TX[q], 0, Track.TZ[q])), new Vector3(.1f, 1.05f, .14f)));
+                }
+                Boxes("Posts", root, boxes, wood);
+            }
+        }
+
+        // Start line gantry.
+        {
+            int q = Track.StartIndex; var g = new GameObject("Gantry").transform; g.SetParent(root, false);
+            g.SetPositionAndRotation(Track.ToUnity(Track.X[q], Track.Y[q], Track.Z[q]), Quaternion.LookRotation(Track.ToUnity(Track.TX[q], 0, Track.TZ[q])));
+            var id = Quaternion.identity;
+            Boxes("Frame", g, new() { (new(8.4f, 3, 0), id, new(.3f, 6.4f, .3f)), (new(-8.4f, 3, 0), id, new(.3f, 6.4f, .3f)) }, Lit("Frame", new Color(.17f, .17f, .18f), .6f, .5f));
+            Boxes("Banner", g, new() { (new(0, 5.7f, 0), id, new(17, 1.25f, .35f)) }, Lit("Banner", new Color(.7f, .08f, .12f), 0, .4f));
+            var chk = new List<(Vector3, Quaternion, Vector3)>();
+            for (int a = 0; a < 12; a++) for (int b = 0; b < 2; b++) if ((a + b) % 2 == 0) chk.Add((new((a - 5.5f) * .9f, .03f, b * .9f), id, new(.9f, .01f, .9f)));
+            Boxes("StartLine", g, chk, white);
+        }
+
+        void Ribbon(string name, float[] offs, Func<float, float, int, int, float> y, Func<float, float, float, float, Vector2> uvf, Material mat, int from, int n, bool shadow = false)
+        {
+            var p = new List<Vector3>(); var uv = new List<Vector2>(); var ix = new List<int>(); int m = offs.Length;
+            for (int k = 0; k <= n; k++)
+            {
+                int i = Track.Mod(from + k);
+                for (int j = 0; j < m; j++)
+                {
+                    float x = Track.X[i] + Track.TZ[i] * offs[j], z = Track.Z[i] - Track.TX[i] * offs[j];
+                    p.Add(Track.ToUnity(x, y(x, z, i, j), z)); uv.Add(uvf(x, z, offs[j], (from + k) * Track.Ds));
+                    if (k < n && j < m - 1) { int a = k * m + j; ix.AddRange(new[] { a, a + m, a + 1, a + 1, a + m, a + m + 1 }); }
+                }
+            }
+            bool isGround = mat == ground;
+            Add(root, name, MakeMesh(name, p, uv, ix, isGround ? TerrainNormal : null), mat, shadow);
+        }
+
+        void Dashes(int from, int n)
+        {
+            var p = new List<Vector3>(); var uv = new List<Vector2>(); var ix = new List<int>();
+            for (int k = 0; k < n; k++)
+            {
+                if ((from + k) % 6 > 1) continue; // 4 m painted, 8 m gap
+                int a = p.Count;
+                for (int e = 0; e < 2; e++) for (int j = -1; j <= 1; j += 2)
+                {
+                    int i = Track.Mod(from + k + e); float o = j * .07f;
+                    p.Add(Track.ToUnity(Track.X[i] + Track.TZ[i] * o, Track.Y[i] + .035f, Track.Z[i] - Track.TX[i] * o)); uv.Add(new Vector2(o, e));
+                }
+                ix.AddRange(new[] { a, a + 2, a + 1, a + 1, a + 2, a + 3 });
+            }
+            if (p.Count > 0) Add(root, "Dashes", MakeMesh("Dashes", p, uv, ix), yellow, false);
+        }
+    }
+
+    // The coarse grid is sunk near the road, where the finer verge strips cover it.
+    static float TerrainY(float x, float z) => Track.Height(x, z) - 1.6f * (1 - Track.SStep(12, 20, Track.Locate(x, z).d));
+    static Vector3 TerrainNormal(Vector3 u)
+    {
+        const float e = 1.5f; float x = -u.x, z = u.z;
+        return new Vector3(Track.Height(x + e, z) - Track.Height(x - e, z), 2 * e, Track.Height(x, z - e) - Track.Height(x, z + e)).normalized;
+    }
+
+    static void Boxes(string name, Transform parent, List<(Vector3 p, Quaternion r, Vector3 s)> list, Material mat)
+    {
+        if (list.Count == 0) return;
+        var cube = Resources.GetBuiltinResource<Mesh>("Cube.fbx"); var m = new Mesh { name = name };
+        m.CombineMeshes(list.Select(b => new CombineInstance { mesh = cube, transform = Matrix4x4.TRS(b.p, b.r, b.s) }).ToArray(), true, true);
+        Add(parent, name, Save(m, $"{name}_{meshCount++}.asset"), mat, true);
+    }
+
+    // ---- rocks and trees, with a list of the ones a car can reach for Solids
+
+    static void Scenery(Transform root)
+    {
+        var solids = new GameObject("Solids").AddComponent<Solids>(); var items = new List<Solids.Item>();
+        var rnd = new System.Random(11); float R(float a, float b) => a + (b - a) * (float)rnd.NextDouble();
+        Scatter("namaqualand_boulder_03", 90, 10.5f, 60, .4f, 2.6f, false);
+        Scatter("namaqualand_boulder_05", 90, 10.5f, 60, .4f, 2.6f, false);
+        Scatter("quiver_tree_02", 30, 13, 70, 3.2f, 6, true);
+
+        solids.items = items.ToArray(); Debug.Log($"Solids: {items.Count(i => i.kind == Solids.Kind.Rock)} rocks, {items.Count(i => i.kind == Solids.Kind.Bump)} low stones, {items.Count(i => i.kind == Solids.Kind.Tree)} trees");
+
+        void Scatter(string file, int count, float min, float max, float small, float big, bool tree)
+        {
+            var (mesh, mat) = Single(file, tree);
+            float size = tree ? mesh.bounds.size.y : Mathf.Max(mesh.bounds.size.x, mesh.bounds.size.y, mesh.bounds.size.z);
+            for (int n = 0; n < count; n++)
+            {
+                int i = rnd.Next(Track.N); float o = (rnd.Next(2) * 2 - 1) * Mathf.Lerp(min, max, Mathf.Pow(R(0, 1), 1.5f));
+                float x = Track.X[i] + Track.TZ[i] * o, z = Track.Z[i] - Track.TX[i] * o;
+                if (Track.Locate(x, z).d < min - .3f) continue;
+                float s = tree ? R(small, big) : small + (big - small) * Mathf.Pow(R(0, 1), 3), k = s / size;
+                var g = Add(root, file, mesh, mat, true).transform; g.gameObject.layer = tree ? PlayerCar.TreeLayer : PlayerCar.RockLayer;
+                g.GetComponent<MeshRenderer>().meshLodSelectionBias = 1;
+                g.localScale = Vector3.one * k; float yaw = R(0, 360); g.rotation = Quaternion.Euler(tree ? 0 : R(-11, 11), yaw, tree ? 0 : R(-11, 11));
+                if (Track.Locate(x, z).d < 32)
+                {
+                    var e = mesh.bounds.size * k; var kind = tree ? Solids.Kind.Tree : e.y * .82f < .32f ? Solids.Kind.Bump : Solids.Kind.Rock;
+                    items.Add(new Solids.Item { x = x, z = z, yaw = -yaw * Mathf.Deg2Rad, a = tree ? .26f : e.x * .42f, b = tree ? .26f : e.z * .42f, kind = kind });
+                }
+                g.position = Track.ToUnity(x, Track.Height(x, z) - (tree ? .08f : s * .16f) - mesh.bounds.min.y * k, z);
+            }
+        }
+
+        (Mesh, Material) Single(string file, bool twoSided)
+        {
+            var src = Load<GameObject>(Art + file + ".glb"); var parts = src.GetComponentsInChildren<MeshFilter>();
+            var m = new Mesh { name = file, indexFormat = IndexFormat.UInt32 };
+            m.CombineMeshes(parts.Select(f => new CombineInstance { mesh = f.sharedMesh, transform = f.transform.localToWorldMatrix }).ToArray(), true, true);
+            MeshUtility.Optimize(m); MeshLodUtility.GenerateMeshLods(m, -1);
+            var mat = Convert(parts[0].GetComponent<MeshRenderer>().sharedMaterial, file);
+            if (twoSided) mat.SetFloat("_Cull", 0);
+            return (Save(m, file + ".asset"), mat);
+        }
+    }
+
+    // ---- car
+
+    static Material Convert(Material src, string name)
+    {
+        Color c = src.HasProperty("baseColorFactor") ? src.GetColor("baseColorFactor") : Color.white;
+        float met = src.HasProperty("metallicFactor") ? src.GetFloat("metallicFactor") : 0, rough = src.HasProperty("roughnessFactor") ? src.GetFloat("roughnessFactor") : 1;
+        Texture map = src.HasProperty("baseColorTexture") ? src.GetTexture("baseColorTexture") : null, nor = src.HasProperty("normalTexture") ? src.GetTexture("normalTexture") : null;
+        // Rough or metal maps are not carried over, so textured parts are treated as plain rough surfaces.
+        if (map) { met = Mathf.Min(met, .2f); rough = Mathf.Max(rough, .8f); }
+        return Lit(name, c, met, 1 - rough, map, nor);
+    }
+
+    // Soft dark patch under the car; the real-time shadow alone leaves it looking afloat.
+    static void Blob(Transform root)
+    {
+        const int n = 64; var t = new Texture2D(n, n, TextureFormat.RGBA32, true) { name = "Blob", wrapMode = TextureWrapMode.Clamp };
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+        {
+            float u = Mathf.Abs((x + .5f) / n * 2 - 1), v = Mathf.Abs((y + .5f) / n * 2 - 1);
+            t.SetPixel(x, y, new Color(0, 0, 0, .85f * (1 - Track.SStep(.45f, 1, u)) * (1 - Track.SStep(.6f, 1, v))));
+        }
+        t.Apply(); Save(t, "Blob.asset");
+        var m = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { renderQueue = (int)RenderQueue.Transparent };
+        m.SetTexture("_BaseMap", t); m.SetFloat("_Surface", 1); m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha); m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha); m.SetFloat("_ZWrite", 0);
+        m.SetOverrideTag("RenderType", "Transparent"); m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); Save(m, "Blob.mat");
+        var q = Add(root, "Blob", Resources.GetBuiltinResource<Mesh>("Quad.fbx"), m, false).transform;
+        q.localPosition = new Vector3(0, .05f, .2f); q.localRotation = Quaternion.Euler(90, 0, 0); q.localScale = new Vector3(2.75f, 5.2f, 1);
+    }
+
+    // Name, paint, pace, nerve, slip: same rivals as the demo.
+    static Race.Rival[] Rivals(CarView model)
+    {
+        var list = new (string name, string color, float pace, float nerve, float slip, string plate, string number)[]
+        {
+            ("Kestrel", "#e0a800", 1, .7f, .04f, "KSTRL 7", "7"), ("Nomad", "#1c62c4", .985f, .45f, .03f, "NMD 21", "21"), ("Sable", "#e4e2dc", .97f, .9f, .08f, "SBL 33", "33"),
+            ("Ember", "#e0561a", .955f, .6f, .06f, "EMBR 54", "54"), ("Dune", "#1d7f49", .94f, .3f, .04f, "DUNE 88", "88")
+        };
+        return list.Select((r, i) =>
+        {
+            var v = UnityEngine.Object.Instantiate(model); v.name = r.name; var marks = v.GetComponent<CarMarks>(); marks.plate = r.plate; marks.number = r.number;
+            ColorUtility.TryParseHtmlString(r.color, out var c); var paint = Lit("Rival " + r.name, c, .35f, .7f);
+            foreach (var q in v.GetComponentsInChildren<MeshRenderer>())
+            {
+                // Parts nobody can make out on another car at speed.
+                if (Regex.IsMatch(q.name, "^(Mechanical|Disc|Brake|Mirror|Flame|Kit Ember)$")) { UnityEngine.Object.DestroyImmediate(q.gameObject); continue; }
+                if (q.name.StartsWith("Paint 1")) q.sharedMaterial = paint;
+                else if (!q.name.StartsWith("Paint")) q.shadowCastingMode = ShadowCastingMode.Off;
+                q.meshLodSelectionBias = RivalLodBias;
+            }
+            int s = Track.StartIndex + 6 + i * 5; float side = i % 2 == 0 ? 2.7f : -2.7f; // only for the editor view; Race sets the grid
+            v.transform.SetPositionAndRotation(Track.ToUnity(Track.X[s] + Track.TZ[s] * side, Track.Y[s] + .015f, Track.Z[s] - Track.TX[s] * side), Quaternion.LookRotation(Track.ToUnity(Track.TX[s], 0, Track.TZ[s])));
+            return new Race.Rival { name = r.name, view = v, color = c, pace = r.pace, nerve = r.nerve, slip = r.slip };
+        }).ToArray();
+    }
+    const float RivalLodBias = 2;
+
+    static CarView Car()
+    {
+        var src = (GameObject)PrefabUtility.InstantiatePrefab(Load<GameObject>(Art + "car.glb"));
+        PrefabUtility.UnpackPrefabInstance(src, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+        var root = new GameObject("PlayerCar").transform; var body = new GameObject("Body").transform; body.SetParent(root, false);
+        var car = root.gameObject.AddComponent<CarView>(); car.body = body; car.steerPivots = new Transform[4]; car.spinPivots = new Transform[4];
+        var all = src.GetComponentsInChildren<Transform>(true); var mats = new Dictionary<string, Material>();
+        string[] names = { "WheelFrontL", "WheelFrontR", "WheelRearL", "WheelRearR" }; var wheels = names.Select(n => all.First(t => t.name == n)).ToArray();
+        var skip = new Regex("Interior|Wiper|^Engine|^License");
+        Merge(src.GetComponentsInChildren<MeshFilter>().Where(f => !skip.IsMatch(f.name) && !wheels.Any(w => f.transform.IsChildOf(w))), body, "Body");
+        for (int i = 0; i < 4; i++)
+        {
+            var w = wheels[i]; var steer = new GameObject(names[i]).transform; steer.SetParent(root, false); steer.position = w.position;
+            var spin = new GameObject("Spin").transform; spin.SetParent(steer, false);
+            // The model ships with its front wheels turned; straighten them so they spin about the axle.
+            var ax = w.rotation * Vector3.right; w.rotation = Quaternion.AngleAxis(-Mathf.Atan2(-ax.z, ax.x) * Mathf.Rad2Deg, Vector3.up) * w.rotation;
+            var parts = w.GetComponentsInChildren<MeshFilter>();
+            Merge(parts.Where(f => !f.name.Contains("BrakePad")), spin, names[i]); Merge(parts.Where(f => f.name.Contains("BrakePad")), steer, names[i] + "Pad");
+            car.steerPivots[i] = steer; car.spinPivots[i] = spin;
+        }
+        UnityEngine.Object.DestroyImmediate(src);
+        Blob(root);
+        return car;
+
+        void Merge(IEnumerable<MeshFilter> filters, Transform parent, string label)
+        {
+            var by = new Dictionary<string, (Material mat, List<CombineInstance> list)>();
+            foreach (var f in filters)
+            {
+                var ms = f.GetComponent<MeshRenderer>().sharedMaterials;
+                for (int i = 0; i < f.sharedMesh.subMeshCount; i++)
+                {
+                    var key = ms[i].name;
+                    if (!by.TryGetValue(key, out var e)) by[key] = e = (ms[i], new());
+                    e.list.Add(new CombineInstance { mesh = f.sharedMesh, subMeshIndex = i, transform = parent.worldToLocalMatrix * f.transform.localToWorldMatrix });
+                }
+            }
+            foreach (var (key, e) in by)
+            {
+                var m = new Mesh { name = label + " " + key, indexFormat = IndexFormat.UInt32 };
+                m.CombineMeshes(e.list.ToArray(), true, true);
+                if (label == "Body" && !key.StartsWith("Mechanical")) shell.Add((key.StartsWith("Paint"), m.vertices, m.normals, m.triangles));
+                MeshUtility.Optimize(m);
+                MeshLodUtility.GenerateMeshLods(m, -1);
+                Add(parent, key, Save(m, $"Car_{meshCount++}.asset"), Mat(key, e.mat), !Regex.IsMatch(key, "light|Glass|Mechanical"));
+            }
+        }
+
+        Material Mat(string key, Material from)
+        {
+            if (mats.TryGetValue(key, out var m)) return m;
+            if (key == "Glass") m = Lit("Car Glass", new Color(.02f, .024f, .028f), 0, .97f); // opaque: the cabin is left out
+            else m = Convert(from, "Car " + key);
+            // The paint's normal map is a metal-flake pattern meant for heavy tiling; without it the paint is clean.
+            if (key.StartsWith("Paint")) { m.SetTexture("_BumpMap", null); m.DisableKeyword("_NORMALMAP"); m.SetFloat("_Metallic", .35f); }
+            if (key == "Tireside") { m.SetTexture("_BaseMap", null); m.SetColor("_BaseColor", new Color(.05f, .05f, .05f)); m.SetFloat("_Smoothness", .15f); }
+            if (key == "Brakelight") Glow(new Color(.7f, 0, 0)); if (key == "Headlight") Glow(new Color(.54f, .74f, 1));
+            return mats[key] = m;
+            void Glow(Color c) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", c); m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeDirectEmission; }
+        }
+    }
+
+    // ---- plates, race numbers and map
+
+    // Body surfaces before simplification, in car space: (painted, positions, normals, triangles).
+    static readonly List<(bool paint, Vector3[] pos, Vector3[] nor, int[] tri)> shell = new();
+
+    static void Marks(CarView car)
+    {
+        var k = car.gameObject.AddComponent<CarMarks>(); LetterSheet(k);
+        var pos = new List<Vector3>(); var nor = new List<Vector3>(); var uv = new List<Vector2>(); var idx = new List<int>();
+        Decal(new Vector3(3, .62f, .12f), Vector3.left, Vector3.up, .56f, .35f); Decal(new Vector3(-3, .62f, .12f), Vector3.right, Vector3.up, .56f, .35f); Decal(new Vector3(0, 4, 1.93f), Vector3.down, Vector3.back, .5f, .5f);
+        var num = Simple("Race_Number", Color.white, null); num.SetFloat("_AlphaClip", 1); num.SetFloat("_Cutoff", .5f); num.EnableKeyword("_ALPHATEST_ON"); num.renderQueue = (int)RenderQueue.AlphaTest;
+        k.numberRenderer = Finish("Number", num);
+        float front = Mathf.Max(Hit(-.2f, .36f, -1), Mathf.Max(Hit(0, .36f, -1), Hit(.2f, .36f, -1))), rear = Mathf.Min(Hit(-.2f, .335f, 1), Mathf.Min(Hit(0, .335f, 1), Hit(.2f, .335f, 1)));
+        Plate(new Vector3(0, .36f, front + .02f), Vector3.left); Plate(new Vector3(0, .335f, rear - .02f), Vector3.right);
+        k.plateRenderer = Finish("Plate", Simple("Number_Plate", Color.white, null));
+        Debug.Log($"Plates at front {front:F2}, rear {rear:F2}");
+
+        float Hit(float x, float y, float dir) { Ray(new Vector3(x, y, -5 * dir), new Vector3(0, 0, dir), false, out var p); return p.z; }
+        bool Ray(Vector3 o, Vector3 d, bool paintOnly, out Vector3 at)
+        {
+            float best = 1e9f;
+            foreach (var s in shell) for (int i = 0; i < s.tri.Length; i += 3)
+            {
+                if (paintOnly && !s.paint) break;
+                Vector3 a = s.pos[s.tri[i]], e1 = s.pos[s.tri[i + 1]] - a, e2 = s.pos[s.tri[i + 2]] - a, p = Vector3.Cross(d, e2); float det = Vector3.Dot(e1, p);
+                if (Mathf.Abs(det) < 1e-12f) continue;
+                var t = o - a; float u = Vector3.Dot(t, p) / det; var q = Vector3.Cross(t, e1); float v = Vector3.Dot(d, q) / det, w = Vector3.Dot(e2, q) / det;
+                if (u >= -.002f && v >= -.002f && u + v <= 1.002f && w > 0 && w < best) best = w;
+            }
+            at = o + d * best; if (best > 1e8f) throw new Exception($"No car body at {o}"); return true;
+        }
+        // Cuts the paint inside a box out of the body, so the number follows its curves.
+        void Decal(Vector3 from, Vector3 look, Vector3 up, float size, float depth)
+        {
+            Ray(from, look, true, out var c); var right = Vector3.Cross(up, look); int before = pos.Count;
+            foreach (var s in shell.Where(q => q.paint)) for (int i = 0; i < s.tri.Length; i += 3)
+            {
+                Vector3 a = s.pos[s.tri[i]], b = s.pos[s.tri[i + 1]], d = s.pos[s.tri[i + 2]];
+                if (Vector3.Dot(Vector3.Cross(b - a, d - a).normalized, look) > -.2f) continue;
+                var poly = new List<(Vector3 p, Vector3 n)>(); for (int j = 0; j < 3; j++) { var q = s.pos[s.tri[i + j]] - c; poly.Add((new Vector3(Vector3.Dot(q, right), Vector3.Dot(q, up), Vector3.Dot(q, look)), s.nor[s.tri[i + j]])); }
+                for (int side = 0; side < 6 && poly.Count > 0; side++)
+                {
+                    int ax = side / 2; float sg = side % 2 == 0 ? 1 : -1, lim = (ax == 2 ? depth : size) / 2; var cut = new List<(Vector3 p, Vector3 n)>();
+                    for (int j = 0; j < poly.Count; j++)
+                    {
+                        var p = poly[j]; var n = poly[(j + 1) % poly.Count]; float f = lim - sg * p.p[ax], g = lim - sg * n.p[ax];
+                        if (f >= 0) cut.Add(p);
+                        if (f >= 0 != g >= 0) cut.Add((Vector3.Lerp(p.p, n.p, f / (f - g)), Vector3.Lerp(p.n, n.n, f / (f - g)).normalized));
+                    }
+                    poly = cut;
+                }
+                int first = pos.Count;
+                foreach (var p in poly) { pos.Add(c + right * p.p.x + up * p.p.y + look * p.p.z + p.n * .008f); nor.Add(p.n); uv.Add(new Vector2(p.p.x / size + .5f, p.p.y / size + .5f)); }
+                for (int j = 2; j < poly.Count; j++) { idx.Add(first); idx.Add(first + j - 1); idx.Add(first + j); }
+            }
+            if (pos.Count == before) throw new Exception("Race number found no paint");
+        }
+        void Plate(Vector3 c, Vector3 right)
+        {
+            int first = pos.Count; const int nx = 10, ny = 3;
+            for (int y = 0; y <= ny; y++) for (int x = 0; x <= nx; x++) { pos.Add(c + right * ((float)x / nx - .5f) * .52f + Vector3.up * ((float)y / ny - .5f) * .115f); nor.Add(Vector3.Cross(Vector3.up, right)); uv.Add(new Vector2((float)x / nx, (float)y / ny)); }
+            for (int y = 0; y < ny; y++) for (int x = 0; x < nx; x++) { int a = first + y * (nx + 1) + x, b = a + nx + 1; idx.AddRange(new[] { a, b, b + 1, a, b + 1, a + 1 }); }
+        }
+        Renderer Finish(string name, Material mat)
+        {
+            var m = new Mesh { name = name }; m.SetVertices(pos); m.SetNormals(nor); m.SetUVs(0, uv); m.SetTriangles(idx, 0); m.RecalculateBounds();
+            pos.Clear(); nor.Clear(); uv.Clear(); idx.Clear();
+            return Add(car.body, name, Save(m, "Car_" + name + ".asset"), mat, false).GetComponent<MeshRenderer>();
+        }
+    }
+
+    // One cell per letter, drawn from Unity's built-in font.
+    static void LetterSheet(CarMarks k)
+    {
+        const int size = 124; int n = CarMarks.Letters.Length, w = CarMarks.Columns * CarMarks.Cell, h = Mathf.CeilToInt(n / (float)CarMarks.Columns) * CarMarks.Cell;
+        var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); font.RequestCharactersInTexture(CarMarks.Letters, size, FontStyle.Bold);
+        var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear); var old = RenderTexture.active; RenderTexture.active = rt;
+        GL.Clear(false, true, Color.black); GL.PushMatrix(); GL.LoadPixelMatrix(0, w, 0, h);
+        var mat = new Material(Shader.Find("GUI/Text Shader")) { mainTexture = font.material.mainTexture, color = Color.white }; mat.SetPass(0); GL.Begin(GL.QUADS); GL.Color(Color.white);
+        k.widths = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            if (!font.GetCharacterInfo(CarMarks.Letters[i], out var c, size, FontStyle.Bold)) throw new Exception("No letter " + CarMarks.Letters[i]);
+            float x = i % CarMarks.Columns * CarMarks.Cell + CarMarks.PenX, y = i / CarMarks.Columns * CarMarks.Cell + CarMarks.PenY; k.widths[i] = c.advance; if (CarMarks.Letters[i] == 'H') k.capHeight = c.maxY;
+            GL.TexCoord(c.uvBottomLeft); GL.Vertex3(x + c.minX, y + c.minY, 0); GL.TexCoord(c.uvTopLeft); GL.Vertex3(x + c.minX, y + c.maxY, 0);
+            GL.TexCoord(c.uvTopRight); GL.Vertex3(x + c.maxX, y + c.maxY, 0); GL.TexCoord(c.uvBottomRight); GL.Vertex3(x + c.maxX, y + c.minY, 0);
+        }
+        GL.End(); GL.PopMatrix();
+        var read = new Texture2D(w, h, TextureFormat.RGBA32, false, true); read.ReadPixels(new Rect(0, 0, w, h), 0, 0); RenderTexture.active = old; RenderTexture.ReleaseTemporary(rt);
+        var px = read.GetPixels32(); if (px.Count(p => p.r > 128) < 5000) throw new Exception("Letter sheet is empty");
+        var t = new Texture2D(w, h, TextureFormat.Alpha8, false) { name = "Letters" }; t.SetPixelData(px.Select(p => p.r).ToArray(), 0); t.Apply(); k.sheet = Save(t, "Letters.asset");
+    }
+
+    static Texture2D CircuitMap()
+    {
+        const int n = 256; var near = new float[n * n]; for (int i = 0; i < near.Length; i++) near[i] = 99;
+        for (int i = 0; i < Track.N; i++)
+        {
+            var p = Hud.MapPoint(Track.X[i], Track.Z[i]) * n; if (p.x < 8 || p.y < 8 || p.x > n - 8 || p.y > n - 8) throw new Exception("Circuit does not fit the map");
+            for (int y = (int)p.y - 7; y <= p.y + 7; y++) for (int x = (int)p.x - 7; x <= p.x + 7; x++) { int q = y * n + x; near[q] = Mathf.Min(near[q], Vector2.Distance(p, new Vector2(x + .5f, y + .5f))); }
+        }
+        var t = new Texture2D(n, n, TextureFormat.RGBA32, true) { name = "Circuit", wrapMode = TextureWrapMode.Clamp };
+        t.SetPixels(near.Select(d => { float line = Mathf.Clamp01(3 - d), rim = Mathf.Clamp01(6 - d) * .6f; return new Color(line, line, line, Mathf.Max(line, rim)); }).ToArray()); t.Apply(); return Save(t, "Circuit.asset");
+    }
+
+    static Sprite Dot()
+    {
+        const int n = 32; var t = new Texture2D(n, n, TextureFormat.RGBA32, true) { name = "Dot" };
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) t.SetPixel(x, y, new Color(1, 1, 1, Mathf.Clamp01(15.5f - new Vector2(x - 15.5f, y - 15.5f).magnitude)));
+        t.Apply(); Save(t, "Dot.asset"); return Save(Sprite.Create(t, new Rect(0, 0, n, n), new Vector2(.5f, .5f)), "DotSprite.asset");
+    }
+
+    // The privacy policy says that the game sends nothing, so keep Unity's hardware statistics off.
+    [MenuItem("Game/Turn off Unity statistics")]
+    public static void NoAnalytics()
+    {
+        var so = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset")[0]);
+        so.FindProperty("submitAnalytics").boolValue = false; so.ApplyModifiedPropertiesWithoutUndo(); AssetDatabase.SaveAssets();
+    }
+
+    // ---- Android build
+
+    [MenuItem("Game/Build Android APK")]
+    public static void BuildApk()
+    {
+        Directory.CreateDirectory("Builds");
+        var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { ScenePath }, target = BuildTarget.Android, targetGroup = BuildTargetGroup.Android, locationPathName = "Builds/CarRacing.apk", options = BuildOptions.None });
+        Debug.Log($"APK build: {report.summary.result}, {report.summary.totalErrors} errors, {report.summary.totalSize / 1048576} MB, {report.summary.totalTime}");
+        if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded) throw new Exception("APK build failed");
+    }
+
+    /// The file for Google Play. It comes out with Unity's test signature; sign it with the upload key before uploading.
+    [MenuItem("Game/Build Play Store bundle")]
+    public static void BuildBundle()
+    {
+        Directory.CreateDirectory("Builds"); EditorUserBuildSettings.buildAppBundle = true;
+        try
+        {
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { ScenePath }, target = BuildTarget.Android, targetGroup = BuildTargetGroup.Android, locationPathName = "Builds/DustToCoast.aab", options = BuildOptions.None });
+            Debug.Log($"Bundle build: {report.summary.result}, {report.summary.totalErrors} errors, {report.summary.totalTime}");
+            if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded) throw new Exception("Bundle build failed");
+        }
+        finally { EditorUserBuildSettings.buildAppBundle = false; }
+    }
+}

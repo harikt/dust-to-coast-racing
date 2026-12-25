@@ -1,0 +1,26 @@
+/Library/
+/Temp/
+/Logs/
+/Builds/
+/build/
+/UserSettings/
+/obj/
+/.utmp/
+*.csproj
+*.sln
+*.slnx
+.DS_Store
+
+# builds, crash dumps and signing keys
+*.apk
+*.aab
+*.keystore
+*.jks
+*.log
+/MemoryCaptures/
+/Recordings/
+.vs/
+.vscode/
+.idea/
+*.user
+__pycache__/

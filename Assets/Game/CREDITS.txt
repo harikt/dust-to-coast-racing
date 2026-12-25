@@ -1,0 +1,13 @@
+CREDITS
+
+Car: "Car Concept" by Eric Chadwick, Darmstadt Graphics Group GmbH, 2024. Khronos glTF Sample Assets.
+Licence CC BY 4.0 (creativecommons.org/licenses/by/4.0). Changed: Khronos and 3D Commerce logos, interior and plate removed, repainted, simplified; rear wing, lights, vents, exhausts and fins added.
+
+Engine sound: cut from "BMW M5 V10 Exhaust Sound" by asTUBE (YouTube), via Wikimedia Commons.
+Licence CC BY 3.0 (creativecommons.org/licenses/by/3.0). Changed: short loops, pitch and volume evened out.
+
+Sky, ground, road, rocks and trees: Poly Haven (polyhaven.com), CC0.
+
+App icon: made with Google Gemini (AI).
+
+This game is not connected with or endorsed by any car maker or by the authors above.

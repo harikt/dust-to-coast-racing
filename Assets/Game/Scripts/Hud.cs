@@ -1,0 +1,236 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.UI;
+
+/// Start menu, race display, circuit map, on-screen controls and a frame-rate readout, built in
+/// code. (Unity's older OnGUI cost 5 ms a frame on a Galaxy M21.) Logs a PERF line every 5
+/// seconds, readable with: adb logcat -s Unity | grep PERF
+public class Hud : MonoBehaviour
+{
+    public PlayerCar car;
+    public Race race;
+    public int targetFps = 30;
+    public TextAsset creditsText;
+    public Texture2D mapTexture;
+    public Sprite dot;
+
+    /// Position on the map, 0-1 from the bottom left. North (+z) is up.
+    public static Vector2 MapPoint(float simX, float simZ) => new(.5f - simX * .00104f, .5f + simZ * .00104f);
+
+    const float Window = 5;
+    static readonly Color Dark = new(0, 0, 0, .45f), Picked = new(.77f, .13f, .17f, .95f);
+    readonly float[] frames = new float[2048];
+    readonly StringBuilder sb = new();
+    readonly List<Action> refresh = new();
+    readonly List<(Race.Entry entry, RectTransform at)> dots = new();
+    int count; float elapsed, nextText, nextMap, nextDrive;
+    Font font; Transform play, map;
+    Text place, speed, perf, big, list, auto, sound, message, health, brake, brakePad; Image bar;
+    GameObject menu, finish, credits, resume;
+
+    void Awake()
+    {
+        Application.targetFrameRate = targetFps;
+        Screen.sleepTimeout = SleepTimeout.NeverSleep;
+        font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        gameObject.AddComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+        var scaler = gameObject.AddComponent<CanvasScaler>(); scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; scaler.referenceResolution = new Vector2(1560, 720); scaler.matchWidthOrHeight = 1;
+        gameObject.AddComponent<GraphicRaycaster>();
+        play = Group("Play");
+        place = Label(play, new Rect(.02f, .87f, .26f, .11f), 42); speed = Label(play, new Rect(.35f, .87f, .3f, .11f), 42);
+        perf = Label(play, new Rect(.02f, .8f, .26f, .07f), 24); big = Label(play, new Rect(.3f, .52f, .4f, .25f), 140);
+        Button(play, new Rect(.7f, .88f, .09f, .1f), race.OpenMenu).text = "Menu"; Button(play, new Rect(.8f, .88f, .09f, .1f), race.ResetPlayer).text = "Reset";
+        auto = Button(play, new Rect(.9f, .88f, .09f, .1f), car.ToggleAuto);
+        Pad(DriveInput.Left, "<"); Pad(DriveInput.Right, ">"); brakePad = Pad(DriveInput.Brake, "Brake"); Pad(DriveInput.Gas, "Gas");
+        message = Label(play, new Rect(.3f, .66f, .4f, .12f), 52);
+        brake = Label(play, new Rect(.35f, .56f, .3f, .1f), 60); brake.text = "BRAKE"; brake.color = new Color(1, .25f, .2f); brake.fontStyle = FontStyle.Bold; brake.gameObject.AddComponent<Outline>().effectDistance = new Vector2(2, -2);
+        var back = Box(play, new Rect(.35f, .845f, .3f, .025f), Dark); back.raycastTarget = false;
+        bar = Box(back.transform, new Rect(0, 0, 1, 1), Color.green); bar.raycastTarget = false;
+        health = Label(play, new Rect(.35f, .8f, .3f, .04f), 20);
+        MakeMap(); MakeBanner(); MakeFinish(); MakeMenu();
+        credits = Box(transform, new Rect(.1f, .08f, .8f, .84f), new Color(0, 0, 0, .95f)).gameObject;
+        var c = Label(credits.transform, new Rect(.04f, .18f, .92f, .8f), 22); c.horizontalOverflow = HorizontalWrapMode.Wrap; c.text = creditsText ? creditsText.text : "";
+        Button(credits.transform, new Rect(.4f, .04f, .2f, .12f), () => credits.SetActive(false)).text = "Close";
+        credits.SetActive(false);
+
+        Text Pad(Rect r, string text)
+        {
+            var b = Box(play, new Rect(r.x + .01f, .04f, r.width - .02f, .26f), new Color(0, 0, 0, .3f)); b.raycastTarget = false;
+            var t = Label(b.transform, new Rect(0, 0, 1, 1), 34); t.text = text; return t;
+        }
+    }
+
+    // The map has its own canvas, so moving dots do not rebuild the rest of the display.
+    void MakeMap()
+    {
+        var g = new GameObject("Map", typeof(RectTransform), typeof(Canvas)); map = g.transform;
+        var t = (RectTransform)map; t.SetParent(play, false); t.anchorMin = t.anchorMax = new Vector2(1, 1); t.pivot = new Vector2(1, 1); t.anchoredPosition = new Vector2(-14, -96); t.sizeDelta = new Vector2(205, 205);
+        var i = new GameObject("Circuit").AddComponent<RawImage>(); i.texture = mapTexture; i.raycastTarget = false; Fit(i.rectTransform, map, new Rect(0, 0, 1, 1));
+        // Start and finish: a chequered bar across the circuit, with its name inside the loop.
+        int q = Track.StartIndex; var at = MapPoint(Track.X[q], Track.Z[q]); var along = new Vector2(-Track.TX[q], Track.TZ[q]).normalized;
+        var bar = new GameObject("StartFinish").AddComponent<Image>(); bar.color = Color.black; bar.raycastTarget = false; var b = bar.rectTransform; b.SetParent(map, false);
+        b.anchorMin = b.anchorMax = at; b.sizeDelta = new Vector2(26, 10); b.localRotation = Quaternion.Euler(0, 0, Vector2.SignedAngle(Vector2.up, along));
+        for (int k = 0; k < 6; k++) for (int j = 0; j < 2; j++) if ((k + j) % 2 == 0)
+        {
+            var c = new GameObject("Check").AddComponent<Image>(); c.raycastTarget = false; c.rectTransform.SetParent(b, false);
+            c.rectTransform.sizeDelta = new Vector2(4, 4); c.rectTransform.anchoredPosition = new Vector2((k - 2.5f) * 4, (j - .5f) * 4);
+        }
+        var across = new Vector2(along.y, -along.x); if (Vector2.Dot(across, new Vector2(.5f, .5f) - at) < 0) across = -across;
+        var name = Label(map, new Rect(0, 0, 1, 1), 15); name.text = "Start / Finish"; name.rectTransform.anchorMin = name.rectTransform.anchorMax = at;
+        name.rectTransform.sizeDelta = new Vector2(100, 20); name.rectTransform.anchoredPosition = across * 20 + new Vector2(Mathf.Sign(across.x) * 46 * Mathf.Abs(across.x), 0);
+        name.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, .8f);
+    }
+
+    // Lettering on both faces of the banner over the start line.
+    void MakeBanner()
+    {
+        int q = Track.StartIndex; var at = Track.ToUnity(Track.X[q], Track.Y[q] + 5.7f, Track.Z[q]); var ahead = Track.ToUnity(Track.TX[q], 0, Track.TZ[q]).normalized;
+        foreach (var look in new[] { ahead, -ahead })
+        {
+            var g = new GameObject("Banner text", typeof(RectTransform), typeof(Canvas)); g.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+            var t = (RectTransform)g.transform; t.sizeDelta = new Vector2(1600, 120); t.localScale = Vector3.one * .01f;
+            t.SetPositionAndRotation(at - look * .2f, Quaternion.LookRotation(look)); // text reads correctly from behind its forward axis
+            var text = Label(t, new Rect(0, 0, 1, 1), 90); text.text = "START  /  FINISH"; text.fontStyle = FontStyle.Bold;
+        }
+    }
+
+    void MakeDots()
+    {
+        foreach (var e in race.All)
+        {
+            float size = e.Me ? 20 : 14; var rim = Dot(map, size, e.Me ? Color.white : Color.black); Dot(rim, size - 5, e.color); dots.Add((e, rim));
+        }
+        RectTransform Dot(Transform parent, float size, Color c)
+        {
+            var i = new GameObject("Dot").AddComponent<Image>(); i.sprite = dot; i.color = c; i.raycastTarget = false;
+            i.rectTransform.SetParent(parent, false); i.rectTransform.sizeDelta = new Vector2(size, size); return i.rectTransform;
+        }
+    }
+
+    void MakeFinish()
+    {
+        finish = Box(play, new Rect(.3f, .2f, .4f, .6f), new Color(0, 0, 0, .75f)).gameObject;
+        list = Label(finish.transform, new Rect(.05f, .24f, .9f, .74f), 34);
+        Button(finish.transform, new Rect(.06f, .04f, .42f, .16f), race.Begin).text = "Race again"; Button(finish.transform, new Rect(.52f, .04f, .42f, .16f), race.OpenMenu).text = "Menu";
+        finish.SetActive(false);
+    }
+
+    void MakeMenu()
+    {
+        menu = Box(transform, new Rect(.02f, .03f, .58f, .94f), new Color(0, 0, 0, .82f)).gameObject; var m = menu.transform;
+        Label(m, new Rect(.04f, .88f, .92f, .11f), 44).text = "Dust to Coast Racing";
+        Row(.765f, "Rivals", Race.LevelNames, () => race.Level, v => race.Level = v);
+        Row(.65f, "Laps", new[] { "1", "3", "5" }, () => race.Laps / 2, v => race.Laps = v * 2 + 1);
+        Row(.535f, "Damage", new[] { "Off", "Respawn", "Knockout" }, () => (int)race.Damage, v => race.Damage = (Race.DamageMode)v);
+        Row(.42f, "Steering help", new[] { "Off", "On" }, () => car.HelpOn ? 1 : 0, v => car.HelpOn = v == 1);
+        Name(.305f, "Number plate"); Field(new Rect(.32f, .305f, .3f, .1f), 8, race.PlayerPlate, s => { race.PlayerPlate = CarMarks.CleanPlate(s); return race.PlayerPlate; });
+        var n = Label(m, new Rect(.63f, .305f, .2f, .1f), 24); n.text = "Race no."; Field(new Rect(.83f, .305f, .13f, .1f), 2, race.PlayerNumber, s => { race.PlayerNumber = CarMarks.CleanNumber(s); return race.PlayerNumber; });
+        var go = Button(m, new Rect(.04f, .14f, .6f, .14f), race.Begin); go.text = "Start race"; go.fontSize = 36; go.transform.parent.GetComponent<Image>().color = Picked;
+        resume = Button(m, new Rect(.66f, .14f, .3f, .14f), race.CloseMenu).transform.parent.gameObject; resume.GetComponentInChildren<Text>().text = "Resume";
+        sound = Button(m, new Rect(.04f, .025f, .3f, .09f), () => race.sound.Muted = !race.sound.Muted);
+        Button(m, new Rect(.36f, .025f, .28f, .09f), () => credits.SetActive(true)).text = "Credits";
+
+        void Name(float y, string text) { var t = Label(m, new Rect(.04f, y, .27f, .1f), 26); t.alignment = TextAnchor.MiddleLeft; t.text = text; }
+        void Row(float y, string name, string[] items, Func<int> get, Action<int> set)
+        {
+            Name(y, name); float w = .64f / items.Length;
+            for (int i = 0; i < items.Length; i++)
+            {
+                int k = i; var t = Button(m, new Rect(.32f + i * w, y, w - .01f, .1f), () => { set(k); Refresh(); }); t.text = items[i];
+                var box = t.transform.parent.GetComponent<Image>(); refresh.Add(() => box.color = get() == k ? Picked : new Color(1, 1, 1, .14f));
+            }
+        }
+        void Field(Rect r, int max, string text, Func<string, string> set)
+        {
+            var b = Box(m, r, new Color(.95f, .94f, .92f)); var t = Label(b.transform, new Rect(.04f, 0, .92f, 1), 28); t.color = Color.black; t.supportRichText = false;
+            var f = b.gameObject.AddComponent<InputField>(); f.textComponent = t; f.characterLimit = max; f.text = text;
+            f.onValueChanged.AddListener(s => { var clean = set(s); if (clean != s) f.SetTextWithoutNotify(clean); });
+        }
+    }
+
+    void Start() => Refresh();
+    void Refresh() { foreach (var r in refresh) r(); }
+
+    Transform Group(string name) { var t = new GameObject(name).AddComponent<RectTransform>(); Fit(t, transform, new Rect(0, 0, 1, 1)); return t; }
+
+    // Rects are fractions of the parent, from the bottom left.
+    static void Fit(RectTransform t, Transform parent, Rect r)
+    {
+        t.SetParent(parent, false); t.anchorMin = r.min; t.anchorMax = r.max; t.offsetMin = t.offsetMax = Vector2.zero;
+    }
+    static Image Box(Transform parent, Rect r, Color c)
+    {
+        var i = new GameObject("Box").AddComponent<Image>(); i.color = c; Fit(i.rectTransform, parent, r); return i;
+    }
+    Text Label(Transform parent, Rect r, int size)
+    {
+        var t = new GameObject("Text").AddComponent<Text>(); Fit(t.rectTransform, parent, r);
+        t.font = font; t.fontSize = size; t.alignment = TextAnchor.MiddleCenter; t.color = Color.white; t.raycastTarget = false;
+        t.horizontalOverflow = HorizontalWrapMode.Overflow; t.verticalOverflow = VerticalWrapMode.Overflow;
+        return t;
+    }
+    Text Button(Transform parent, Rect r, UnityAction click)
+    {
+        var i = Box(parent, r, Dark); i.gameObject.AddComponent<Button>().onClick.AddListener(click);
+        return Label(i.transform, new Rect(0, 0, 1, 1), 24);
+    }
+
+    static void Show(GameObject g, bool on) { if (g.activeSelf != on) g.SetActive(on); }
+
+    void LateUpdate()
+    {
+        float dt = Time.unscaledDeltaTime;
+        if (Time.unscaledTime >= nextDrive && !race.MenuOpen && race.State == Race.Phase.Run)
+        {
+            // Once a second: what the player is doing and where. lat = metres from the middle of the road, + is left.
+            nextDrive = Time.unscaledTime + 1; var c = car.Sim; var b = DriveInput.Read();
+            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "DRIVE t={0:F0} s={1:F0} lat={2:F1} kmh={3:F0} gas={4:F1} brake={5:F1} steer={6:F1} sand={7} hp={8:F0}", race.Clock, c.loc.s, c.loc.lat, c.vx * 3.6f, b.gas, b.brake, b.steer, c.dirt ? 1 : 0, c.hp);
+        }
+        if (count < frames.Length) frames[count++] = dt;
+        elapsed += dt;
+        if (race.MenuOpen && !menu.activeSelf) Refresh();
+        Show(menu, race.MenuOpen); Show(play.gameObject, !race.MenuOpen); Show(resume, race.CanResume);
+        bool counting = race.State == Race.Phase.Count, over = race.State == Race.Phase.Finished;
+        big.text = counting ? race.Countdown > 3 ? "Ready" : Mathf.CeilToInt(race.Countdown).ToString() : race.Clock < 1 ? "GO" : "";
+        brakePad.text = race.State == Race.Phase.Run && !race.Me.Down && car.Sim.WillReverse ? "Reverse" : "Brake";
+        string back = race.ReturnText; message.text = over ? "" : back != "" ? back : race.Message; Show(finish, over); Show(brake.gameObject, car.TooFast && race.State == Race.Phase.Run && !race.Me.Down);
+        if (!race.MenuOpen && Time.unscaledTime >= nextMap)
+        {
+            nextMap = Time.unscaledTime + .1f; if (dots.Count == 0) MakeDots();
+            foreach (var (e, at) in dots) { Show(at.gameObject, !e.gone); at.anchorMin = at.anchorMax = MapPoint(e.sim.x, e.sim.z); }
+        }
+        if (Time.unscaledTime >= nextText)
+        {
+            nextText = Time.unscaledTime + .2f;
+            speed.text = Mathf.RoundToInt(car.Sim.Speed * 3.6f) + " km/h";
+            place.text = $"P{race.Position}/{race.order.Count}   Lap {Mathf.Clamp(race.Me.lap, 1, race.RaceLaps)}/{race.RaceLaps}";
+            sound.text = race.sound.Muted ? "Sound off" : "Sound on";
+            auto.text = car.Auto ? "Autopilot\non" : "Autopilot\noff";
+            bool on = race.RaceDamage != Race.DamageMode.Off; Show(bar.transform.parent.gameObject, on); float hp = car.Sim.hp;
+            health.text = !on ? "" : race.Me.wreck > 0 && !race.Me.Out ? "Repairing " + Mathf.CeilToInt(race.Me.wreck) : "Health " + Mathf.CeilToInt(hp) + "%";
+            bar.rectTransform.anchorMax = new Vector2(hp / 100, 1); bar.color = hp < 25 ? new Color(1, .29f, .23f) : hp < 50 ? new Color(1, .69f, .24f) : new Color(.27f, .82f, .48f);
+            if (over) list.text = Results();
+        }
+        if (elapsed < Window) return;
+        Array.Sort(frames, 0, count);
+        float avg = count / elapsed, p95 = frames[(int)((count - 1) * .95f)] * 1000, worst = frames[count - 1] * 1000;
+        if (Debug.isDebugBuild && !Application.isEditor) perf.text = $"{avg:F0} fps"; // the log below has it in every build
+        Debug.Log($"PERF fps={avg:F1} p95ms={p95:F1} worstms={worst:F1} kmh={car.Sim.Speed * 3.6f:F0} s={car.Sim.loc.s:F0} lap={race.Me.lap} pos={race.Position} auto={car.Auto} hp={car.Sim.hp:F0} menu={race.MenuOpen}");
+        count = 0; elapsed = 0;
+    }
+
+    string Results()
+    {
+        sb.Clear();
+        int at = race.Position; sb.Append(race.Me.Out ? "Knocked out" : $"Finished {at}{(at == 1 ? "st" : at == 2 ? "nd" : at == 3 ? "rd" : "th")}").Append("\n");
+        for (int i = 0; i < race.order.Count; i++)
+        {
+            var e = race.order[i];
+            sb.Append(i + 1).Append("   ").Append(e.name).Append("   ").Append(e.Out ? "out" : e.Done ? $"{(int)(e.end / 60)}:{e.end % 60:00.00}" : "racing").Append('\n');
+        }
+        return sb.ToString();
+    }
+}

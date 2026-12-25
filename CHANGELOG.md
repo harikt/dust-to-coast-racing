@@ -1,7 +1,7 @@
 # Changes
 Release notes, newest first.
 
-## 1.2.0 (not released yet)
+## 1.2.0 (2026-12-25)
 The road now runs beside the sea, with a beach and the sunset on the water.
 Hard braking leaves tyre marks on the road.
 The tyres and the parts around them are properly dark, no longer pale from behind.

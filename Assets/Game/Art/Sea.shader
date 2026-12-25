@@ -25,15 +25,22 @@ Shader "Game/Sea"
             {
                 float3 toEye = _WorldSpaceCameraPos - i.world; float far = length(toEye); float3 eye = toEye / far;
                 float2 p = i.world.xz, bend = p + 1.7 * sin(p.yx * .21);
-                float2 slope = Wave(bend, float2(.80, .60), .55, 1.1) + Wave(bend, float2(-.35, .94), .93, 1.5)
-                    + (Wave(bend, float2(.98, -.20), 1.9, 2.2) + Wave(bend, float2(.45, -.89), 3.1, 2.9)) * saturate(1 - far / 160);
+                // Each wave fades out before it gets finer than a pixel, which would show as stripes.
+                float4 seen = saturate(1.4 - far * float4(.0028, .0048, .010, .016));
+                float2 slope = Wave(bend, float2(.80, .60), .55, 1.1) * seen.x + Wave(bend, float2(-.35, .94), .93, 1.5) * seen.y
+                    + Wave(bend, float2(.98, -.20), 1.9, 2.2) * seen.z + Wave(bend, float2(.45, -.89), 3.1, 2.9) * seen.w;
                 float3 n = normalize(float3(-slope.x * .055, 1, -slope.y * .055));
-                float depth = i.depthFog.x;
-                half3 water = lerp(half3(.10, .36, .36), half3(.025, .13, .19), saturate(depth / 4));
-                half fresnel = .04 + .75 * pow(1 - saturate(dot(n, eye)), 4);
-                half3 c = lerp(water, half3(.62, .56, .47), fresnel);
-                Light sun = GetMainLight();
+                float depth = i.depthFog.x; Light sun = GetMainLight();
+                half3 water = lerp(half3(.08, .33, .34), half3(.02, .12, .20), saturate(depth / 4));
+                // Rough water mirrors the sky well above the horizon: blue, and golden towards the sun.
+                float toSun = saturate(dot(normalize(eye.xz), -normalize(sun.direction.xz)));
+                half3 sky = lerp(half3(.20, .33, .44), half3(.62, .47, .30), pow(toSun, 12));
+                half fresnel = .04 + .62 * pow(1 - saturate(dot(n, eye)), 4);
+                half3 c = lerp(water, sky, fresnel);
+                c *= 1 + (slope.x + slope.y) * .07;
                 c += sun.color * pow(saturate(dot(n, normalize(sun.direction + eye))), 220) * .9;
+                // Far out the sparkle is a soft streak below the sun.
+                c += sun.color * pow(toSun, 500) * .45 * saturate(far / 300 - .3);
                 // Foam that comes and goes at the edge of the water.
                 float edge = .16 + .09 * sin(_Time.y * .8 + p.y * .11) + .05 * sin(p.y * .9 + p.x * .6);
                 c = lerp(c, half3(.86, .82, .74), smoothstep(edge, edge * .35, depth) * .85);

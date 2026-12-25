@@ -241,6 +241,7 @@ public static class DesertBuilder
                 p.Add(Track.ToUnity(x, TerrainY(x, z), z)); uv.Add(new Vector2(x, z) * .27f);
                 if (i < tile && j < tile) { int a = j * (tile + 1) + i, m = tile + 1; ix.AddRange(new[] { a, a + m, a + 1, a + 1, a + m, a + m + 1 }); }
             }
+            if (p.All(q => q.y < Track.Sea - 2)) { meshCount++; continue; } // under the sea
             Add(root, "Terrain", MakeMesh("Terrain", p, uv, ix, TerrainNormal), ground, false);
         }
 
@@ -329,8 +330,10 @@ public static class DesertBuilder
     {
         var sand = new Material(Load<Shader>(Art + "Sand.shader")); sand.SetTexture("_BaseMap", Load<Texture2D>(Art + "dry_ground_rocks_diff.jpg")); Save(sand, "Sand.mat");
         var sea = Save(new Material(Load<Shader>(Art + "Sea.shader")), "Sea.mat");
-        const int step = 5, from = 260, to = 460, tile = 140;
-        float Amount(float x, float z) => Track.SStep(-38, -14, Track.Offshore(x, z)) * (1 - Track.SStep(2.5f, 5, Track.Height(x, z) - Track.Sea));
+        const int step = 5, from = 230, to = 460, tile = 140;
+        // Up to the road and a little past it, with an uneven edge, and not on the hills.
+        float Amount(float x, float z) => Track.SStep(-92, -52, Track.Offshore(x, z) + 9 * Mathf.Sin(z / 19) + 5 * Mathf.Sin(x / 7 + z / 11)) * (1 - Track.SStep(13, 18, Track.Height(x, z) - Track.Sea));
+        Vector2 Much(float x, float z) => new Vector2(Amount(x, z), Track.Height(x, z) - Track.Sea);
         for (int z0 = -700; z0 < 700; z0 += tile)
         {
             // The same triangles as the terrain, so that the sand lies exactly on it.
@@ -342,13 +345,28 @@ public static class DesertBuilder
                 for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++)
                 {
                     float u = x + i * step, v = z + j * step;
-                    p.Add(Track.ToUnity(u, TerrainY(u, v), v)); uv.Add(new Vector2(u, v) * .27f); much.Add(new Vector2(Amount(u, v), 0));
+                    p.Add(Track.ToUnity(u, TerrainY(u, v), v)); uv.Add(new Vector2(u, v) * .27f); much.Add(Much(u, v));
                 }
                 ix.AddRange(new[] { a, a + 2, a + 1, a + 1, a + 2, a + 3 });
             }
             if (p.Count == 0) continue;
             var m = MakeMesh("TerrainSand", p, uv, ix, TerrainNormal); m.SetUVs(1, much); EditorUtility.SetDirty(m);
             Add(root, "TerrainSand", m, sand, false);
+        }
+        // The strips beside the road have their own shape, the same as in World.
+        const int piece = 50; float[] verge = { 5.9f, 6.9f, 8.2f, 10.2f, 12.5f, 15, 17.5f, 20, 21 };
+        for (int first = 0; first < Track.N; first += piece) foreach (int side in new[] { -1, 1 })
+        {
+            var p = new List<Vector3>(); var uv = new List<Vector2>(); var much = new List<Vector2>(); var ix = new List<int>(); int n = Mathf.Min(piece, Track.N - first), w = verge.Length;
+            for (int k = 0; k <= n; k++) for (int j = 0; j < w; j++)
+            {
+                int i = Track.Mod(first + k), v = side > 0 ? j : w - 1 - j; float o = side * verge[v], x = Track.X[i] + Track.TZ[i] * o, z = Track.Z[i] - Track.TX[i] * o;
+                p.Add(Track.ToUnity(x, Track.Height(x, z) - (v == w - 1 ? .7f : v == 0 ? .03f : 0), z)); uv.Add(new Vector2(x, z) * .27f); much.Add(Much(x, z));
+                if (k < n && j < w - 1) { int a = k * w + j; ix.AddRange(new[] { a, a + w, a + 1, a + 1, a + w, a + w + 1 }); }
+            }
+            if (much.All(q => q.x <= 0)) continue;
+            var m = MakeMesh("VergeSand", p, uv, ix, TerrainNormal); m.SetUVs(1, much); EditorUtility.SetDirty(m);
+            Add(root, "VergeSand", m, sand, false);
         }
         // Fine columns at the shore, then wide ones out to the horizon.
         var cols = new List<float>(); for (int o = -40; o <= 40; o += 4) cols.Add(o); cols.AddRange(new float[] { 70, 150, 400, 900, 1700 });
@@ -358,7 +376,7 @@ public static class DesertBuilder
             for (int j = 0; j <= rows; j++) for (int i = 0; i < w; i++)
             {
                 float z = z0 + 300f * j / rows, x = z >= -700 && z <= 700 ? cols[i] - Track.Offshore(0, z) : cols[i] + 370;
-                p.Add(Track.ToUnity(x, Track.Sea, z)); uv.Add(new Vector2(Mathf.Clamp(Track.Sea - Track.Height(x, z), -1, 9), 0));
+                p.Add(Track.ToUnity(x, Track.Sea, z)); uv.Add(new Vector2(Mathf.Abs(z) >= 695 || i >= w - 5 ? 9 : Mathf.Clamp(Track.Sea - Track.Height(x, z), -1, 9), 0));
                 if (j < rows && i < w - 1) { int a = j * w + i; ix.AddRange(new[] { a, a + w, a + 1, a + 1, a + w, a + w + 1 }); }
             }
             Add(root, "TerrainSea", MakeMesh("TerrainSea", p, uv, ix, _ => Vector3.up), sea, false);

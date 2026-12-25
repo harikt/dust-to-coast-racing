@@ -7,20 +7,28 @@ public static class CoastPreview
     }
     public static void Shots()
     {
+        if (!Object.FindAnyObjectByType<PlayerCar>()) UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Game/Desert.unity");
         var near = Enumerable.Range(0, Track.N).Where(i => Track.Offshore(Track.X[i], Track.Z[i]) > -130).ToArray();
         Debug.Log($"COAST sea {Track.Sea} length {Track.Length} near samples {near.Length} ({near[0]}..{near[^1]}) roadY {near.Min(i => Track.Y[i])}..{near.Max(i => Track.Y[i])} closest {near.Max(i => Track.Offshore(Track.X[i], Track.Z[i]))}");
         float low = 99; foreach (int i in near) for (float o = -24; o <= 24; o += 2) low = Mathf.Min(low, Track.Height(Track.X[i] + Track.TZ[i] * o, Track.Z[i] - Track.TX[i] * o) - Track.Sea);
         Debug.Log($"COAST lowest drivable ground above the sea {low}");
         var cam = Object.FindAnyObjectByType<Camera>(); var car = Object.FindAnyObjectByType<PlayerCar>().transform; cam.fieldOfView = 58;
-        var rt = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32); cam.targetTexture = rt; var tex = new Texture2D(1280, 720, TextureFormat.RGB24, false);
+        var rt = new RenderTexture(2340, 1080, 24, RenderTextureFormat.ARGB32); cam.targetTexture = rt; var tex = new Texture2D(2340, 1080, TextureFormat.RGB24, false);
         string dir = System.Environment.GetEnvironmentVariable("SHOTS");
-        void Shot(string name) { cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0); File.WriteAllBytes($"{dir}/{name}.png", tex.EncodeToPNG()); }
-        for (int k = 0; k < 7; k++)
+        void Shot(string name) { cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, 2340, 1080), 0, 0); File.WriteAllBytes($"{dir}/{name}.png", tex.EncodeToPNG()); }
+        int before = QualitySettings.GetQualityLevel(); QualitySettings.SetQualityLevel(System.Array.IndexOf(QualitySettings.names, "Mobile"), true); // as on the phone
+        Debug.Log($"COAST pipeline {UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline.name}, quality {QualitySettings.names[QualitySettings.GetQualityLevel()]}, ambient {RenderSettings.ambientMode}");
+        ShaderUtil.allowAsyncCompilation = false; for (int k = 0; k < 3; k++) cam.Render(); // the first frame after loading has wrong light
+        for (int k = 0; k < 9; k++)
         {
-            int q = near[k * (near.Length - 1) / 6];
+            int q = near[k * (near.Length - 1) / 8];
             car.SetPositionAndRotation(Track.ToUnity(Track.X[q], Track.Y[q] + .015f, Track.Z[q]), Quaternion.LookRotation(Track.ToUnity(Track.TX[q], 0, Track.TZ[q])));
             cam.transform.position = car.TransformPoint(0, 1.5f, -6); cam.transform.LookAt(car.TransformPoint(0, .92f, 4)); Shot($"coast{k}_i{q}");
         }
-        cam.transform.position = Track.ToUnity(150, 130, -250); cam.transform.LookAt(Track.ToUnity(400, 0, 80)); Shot("coast_air");
+        int c = near.OrderByDescending(i => Track.Offshore(Track.X[i], Track.Z[i])).First();
+        Vector3 At(float o, float up) => Track.ToUnity(Track.X[c] + Track.TZ[c] * o, Track.Y[c] + up, Track.Z[c] - Track.TX[c] * o);
+        cam.transform.position = At(0, 2); cam.transform.LookAt(At(60, -4)); Shot("coast_side");
+        cam.transform.position = At(22, 2); cam.transform.LookAt(Track.ToUnity(Track.X[c] + Track.TZ[c] * 45, Track.Sea, Track.Z[c] + 40)); Shot("coast_beach");
+        cam.transform.position = Track.ToUnity(150, 130, -250); cam.transform.LookAt(Track.ToUnity(400, 0, 80)); Shot("coast_air"); QualitySettings.SetQualityLevel(before, true);
     }
 }

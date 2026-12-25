@@ -28,7 +28,7 @@ public static class DesertBuilder
         Lighting();
         World(world);
         Scenery(world);
-        var model = Car(); model.gameObject.AddComponent<CarDamage>(); Marks(model); CarKit.Fit(model); var rivals = Rivals(model); Coast(world);
+        var model = Car(); model.gameObject.AddComponent<CarDamage>(); Marks(model); CarKit.Fit(model); var rivals = Rivals(model); Signs(world); Coast(world);
         var car = model.gameObject.AddComponent<PlayerCar>(); car.view = model;
         var cam = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener)) { tag = "MainCamera" }.GetComponent<Camera>();
         cam.nearClipPlane = .3f; cam.farClipPlane = 1200; cam.allowHDR = false;
@@ -85,7 +85,7 @@ public static class DesertBuilder
     static void ImportSettings()
     {
         Tex("sky_8k.jpg", 4096, false, false); Tex("asphalt_04_diff.jpg", 1024, false, true); Tex("dry_ground_rocks_diff.jpg", 1024, false, true);
-        Tex("asphalt_04_nor.jpg", 1024, true, true); Tex("dry_ground_rocks_nor.jpg", 1024, true, true);
+        Tex("signs.png", 1024, false, true); Tex("asphalt_04_nor.jpg", 1024, true, true); Tex("dry_ground_rocks_nor.jpg", 1024, true, true);
         void Tex(string f, int size, bool normal, bool mips)
         {
             var t = (TextureImporter)AssetImporter.GetAtPath(Art + f);
@@ -379,6 +379,64 @@ public static class DesertBuilder
         var cube = Resources.GetBuiltinResource<Mesh>("Cube.fbx"); var m = new Mesh { name = name };
         m.CombineMeshes(list.Select(b => new CombineInstance { mesh = cube, transform = Matrix4x4.TRS(b.p, b.r, b.s) }).ToArray(), true, true);
         Add(parent, name, Save(m, $"{name}_{meshCount++}.asset"), mat, true);
+    }
+
+    // ---- road signs: a speed board and a bend sign before each bend, and arrows around the outside of the tight ones
+
+    static void Signs(Transform root)
+    {
+        // The picture sheet (Tools/make_signs.py) is 4 x 4: speeds 60 to 150, bend left, bend right, arrow left, arrow right.
+        const int BendLeft = 10, ArrowLeft = 12; const float Side = 9.3f, Before = 75, Gap = 24;
+        var pos = new List<Vector3>(); var uv = new List<Vector2>(); var ix = new List<int>(); var boxes = new List<(Vector3, Quaternion, Vector3)>(); var solid = new List<Solids.Item>();
+
+        // Bends: stretches of the same direction that need less than about 155 km/h, joined over short gaps. Same grip as the BRAKE warning.
+        float Speed(int i) => Mathf.Sqrt(10.8f / Mathf.Max(Mathf.Abs(Track.K[i]), Mathf.Abs(Track.LineK[i]), .0004f)) * 3.6f;
+        bool Bend(int i) => Speed(i) < 155 && Mathf.Abs(Track.K[i]) > .003f;
+        int start = 0; while (Bend(start)) start++;
+        var bends = new List<(int from, int to, int turn, float speed)>();
+        for (int n = 0; n < Track.N; n++)
+        {
+            int i = Track.Mod(start + n); if (!Bend(i)) continue;
+            int turn = Track.K[i] > 0 ? 1 : -1; var last = bends.Count > 0 ? bends[^1] : default;
+            if (bends.Count > 0 && last.turn == turn && start + n - last.to < 12) bends[^1] = (last.from, start + n, turn, Mathf.Min(last.speed, Speed(i)));
+            else bends.Add((start + n, start + n, turn, Speed(i)));
+        }
+        bends.RemoveAll(b => b.to - b.from < 5);
+        for (int k = 0; k < bends.Count; k++)
+        {
+            var b = bends[k]; int previous = k > 0 ? bends[k - 1].to : bends[^1].to - Track.N;
+            int at = Mathf.Min(Mathf.Max(b.from - Mathf.RoundToInt(Before / Track.Ds), previous + 3), b.from - 3);
+            int board = Mathf.Clamp(Mathf.FloorToInt(b.speed / 10), 6, 15);
+            Post(at, -Side, 4); Board(at, -Side, 3.35f, 1.7f, board - 6); Board(at, -Side, 1.6f, 1.7f, b.turn > 0 ? BendLeft : BendLeft + 1);
+            if (b.speed < 125)
+                for (int q = b.from + 4; q <= b.to; q += Mathf.RoundToInt(Gap / Track.Ds)) { Post(q, -b.turn * Side, 2); Board(q, -b.turn * Side, 1.45f, 1.2f, b.turn > 0 ? ArrowLeft : ArrowLeft + 1); }
+            Debug.Log($"SIGNS bend {(b.turn > 0 ? "left" : "right")} s={Track.Mod(b.from) * Track.Ds:F0}-{Track.Mod(b.to) * Track.Ds:F0}, safe {b.speed:F0} km/h, board {board * 10}, {(b.from - at) * Track.Ds:F0} m before");
+        }
+        var m = new Mesh { name = "Signs" }; m.SetVertices(pos); m.SetUVs(0, uv); m.SetTriangles(ix, 0); m.RecalculateNormals(); m.RecalculateBounds(); Save(m, "Signs.asset");
+        // Unlit, because the low sun is often behind them.
+        var mat = new Material(Shader.Find("Universal Render Pipeline/Unlit")); mat.SetTexture("_BaseMap", Load<Texture2D>(Art + "signs.png")); mat.SetColor("_BaseColor", new Color(.8f, .78f, .74f));
+        Add(root, "Signs", m, Save(mat, "Signs.mat"), false);
+        Boxes("SignPosts", root, boxes, Lit("SignPost", new Color(.4f, .4f, .4f), .3f, .3f));
+        var solids = UnityEngine.Object.FindAnyObjectByType<Solids>(); solids.items = solids.items.Concat(solid).ToArray();
+
+        (Vector3 p, Quaternion r) Place(int i, float lat)
+        {
+            i = Track.Mod(i); float x = Track.X[i] + Track.TZ[i] * lat, z = Track.Z[i] - Track.TX[i] * lat;
+            return (Track.ToUnity(x, Track.Height(x, z), z), Quaternion.LookRotation(Track.ToUnity(Track.TX[i], 0, Track.TZ[i])));
+        }
+        void Post(int i, float lat, float height)
+        {
+            var (p, r) = Place(i, lat); boxes.Add((p + Vector3.up * (height / 2 - .2f) + r * new Vector3(0, 0, .07f), r, new Vector3(.1f, height + .4f, .08f)));
+            solid.Add(new Solids.Item { x = -p.x, z = p.z, yaw = 0, a = .12f, b = .12f, kind = Solids.Kind.Tree });
+        }
+        void Board(int i, float lat, float up, float size, int picture)
+        {
+            var (p, r) = Place(i, lat); p += Vector3.up * up; boxes.Add((p + r * new Vector3(0, 0, .02f), r, new Vector3(size, size, .03f)));
+            int a = pos.Count; float h = size / 2, u = picture % 4 / 4f, v = 1 - (picture / 4 + 1) / 4f; const float e = .004f, w = .25f;
+            pos.Add(p + r * new Vector3(-h, -h, 0)); pos.Add(p + r * new Vector3(-h, h, 0)); pos.Add(p + r * new Vector3(h, h, 0)); pos.Add(p + r * new Vector3(h, -h, 0));
+            uv.Add(new Vector2(u + e, v + e)); uv.Add(new Vector2(u + e, v + w - e)); uv.Add(new Vector2(u + w - e, v + w - e)); uv.Add(new Vector2(u + w - e, v + e));
+            ix.AddRange(new[] { a, a + 1, a + 2, a, a + 2, a + 3 });
+        }
     }
 
     // ---- rocks and trees, with a list of the ones a car can reach for Solids

@@ -19,6 +19,18 @@ public static class CoastPreview
         int before = QualitySettings.GetQualityLevel(); QualitySettings.SetQualityLevel(System.Array.IndexOf(QualitySettings.names, "Mobile"), true); // as on the phone
         Debug.Log($"COAST pipeline {UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline.name}, quality {QualitySettings.names[QualitySettings.GetQualityLevel()]}, ambient {RenderSettings.ambientMode}");
         ShaderUtil.allowAsyncCompilation = false; for (int k = 0; k < 3; k++) cam.Render(); // the first frame after loading has wrong light
+        // Tyre marks: a player's car brakes from 160 km/h, straight and in a bend. The scene is not saved.
+        var marks = Object.FindAnyObjectByType<TyreMarks>(); marks.Clear();
+        foreach (var (name, at, turn) in new[] { ("marks_straight", 100, 0f), ("marks_bend", 150, .25f) })
+        {
+            var sim = new CarSim { steady = true }; sim.Place(at, 1); sim.vx = 44; float brake = 0; int f = 0;
+            for (; f < 200 && sim.vx > 3.5f; f++) { brake = PlayerCar.Brake(sim, brake, f > 5 ? 1 : 0, 1 / 30f); sim.Step(1 / 30f, PlayerCar.Help(sim, -turn), 0, brake); marks.Tick(sim); }
+            Debug.Log($"COAST {name}: {f} frames, ended s={sim.loc.s:F0} lat={sim.loc.lat:F1} v={sim.vx:F1}");
+            var p = Object.FindAnyObjectByType<PlayerCar>().view; float sn = Mathf.Sin(sim.h), cs = Mathf.Cos(sim.h);
+            car.SetPositionAndRotation(Track.ToUnity(sim.x, sim.loc.y + .015f, sim.z), Quaternion.LookRotation(Track.ToUnity(sn, 0, cs)));
+            cam.transform.position = car.TransformPoint(0, 2.2f, -13); cam.transform.LookAt(car.TransformPoint(0, .5f, 0)); Shot(name);
+            cam.transform.position = car.TransformPoint(2, 3, 9); cam.transform.LookAt(car.TransformPoint(0, 0, -12)); Shot(name + "_back");
+        }
         for (int k = 0; k < 9; k++)
         {
             int q = near[k * (near.Length - 1) / 8];

@@ -42,6 +42,7 @@ public static class DesertBuilder
         var race = new GameObject("Race").AddComponent<Race>(); race.player = car; race.rivals = rivals;
         var hud = new GameObject("Hud").AddComponent<Hud>(); hud.car = car; hud.race = race; hud.creditsText = Load<TextAsset>("Assets/Game/CREDITS.txt"); hud.mapTexture = CircuitMap(); hud.dot = Dot();
         race.sound = Sound(); race.effects = Effects();
+        race.marks = new GameObject("TyreMarks").AddComponent<TyreMarks>(); race.marks.material = Save(new Material(Load<Shader>(Art + "TyreMarks.shader")), "TyreMarks.mat");
         var bench = new GameObject("Bench").AddComponent<Bench>(); bench.car = car; bench.race = race;
         var events = new GameObject("EventSystem", typeof(UnityEngine.EventSystems.EventSystem), typeof(UnityEngine.InputSystem.UI.InputSystemUIInputModule));
         Check(car);

@@ -28,7 +28,7 @@ public static class DesertBuilder
         Lighting();
         World(world);
         Scenery(world);
-        var model = Car(); model.gameObject.AddComponent<CarDamage>(); Marks(model); CarKit.Fit(model); var rivals = Rivals(model); Signs(world);
+        var model = Car(); model.gameObject.AddComponent<CarDamage>(); Marks(model); CarKit.Fit(model); var rivals = Rivals(model); Signs(world); Coast(world);
         var car = model.gameObject.AddComponent<PlayerCar>(); car.view = model;
         var cam = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener)) { tag = "MainCamera" }.GetComponent<Camera>();
         cam.nearClipPlane = .3f; cam.farClipPlane = 1200; cam.allowHDR = false;
@@ -42,6 +42,7 @@ public static class DesertBuilder
         var race = new GameObject("Race").AddComponent<Race>(); race.player = car; race.rivals = rivals;
         var hud = new GameObject("Hud").AddComponent<Hud>(); hud.car = car; hud.race = race; hud.creditsText = Load<TextAsset>("Assets/Game/CREDITS.txt"); hud.mapTexture = CircuitMap(); hud.dot = Dot();
         race.sound = Sound(); race.effects = Effects();
+        race.marks = new GameObject("TyreMarks").AddComponent<TyreMarks>(); race.marks.material = Save(new Material(Load<Shader>(Art + "TyreMarks.shader")), "TyreMarks.mat");
         var bench = new GameObject("Bench").AddComponent<Bench>(); bench.car = car; bench.race = race;
         var events = new GameObject("EventSystem", typeof(UnityEngine.EventSystems.EventSystem), typeof(UnityEngine.InputSystem.UI.InputSystemUIInputModule));
         Check(car);
@@ -241,6 +242,7 @@ public static class DesertBuilder
                 p.Add(Track.ToUnity(x, TerrainY(x, z), z)); uv.Add(new Vector2(x, z) * .27f);
                 if (i < tile && j < tile) { int a = j * (tile + 1) + i, m = tile + 1; ix.AddRange(new[] { a, a + m, a + 1, a + 1, a + m, a + m + 1 }); }
             }
+            if (p.All(q => q.y < Track.Sea - 2)) { meshCount++; continue; } // under the sea
             Add(root, "Terrain", MakeMesh("Terrain", p, uv, ix, TerrainNormal), ground, false);
         }
 
@@ -321,6 +323,64 @@ public static class DesertBuilder
                 ix.AddRange(new[] { a, a + 2, a + 1, a + 1, a + 2, a + 3 });
             }
             if (p.Count > 0) Add(root, "Dashes", MakeMesh("Dashes", p, uv, ix), yellow, false);
+        }
+    }
+
+    // Sand over the ground near the shore, and the sea. Both start past the point where cars are stopped.
+    static void Coast(Transform root)
+    {
+        var sand = new Material(Load<Shader>(Art + "Sand.shader")); sand.SetTexture("_BaseMap", Load<Texture2D>(Art + "dry_ground_rocks_diff.jpg")); Save(sand, "Sand.mat");
+        var sea = Save(new Material(Load<Shader>(Art + "Sea.shader")), "Sea.mat");
+        const int step = 5, from = 230, to = 460, tile = 140;
+        // Up to the road and a little past it, with an uneven edge, and not on the hills.
+        float Amount(float x, float z) => Track.SStep(-92, -52, Track.Offshore(x, z) + 9 * Mathf.Sin(z / 19) + 5 * Mathf.Sin(x / 7 + z / 11)) * (1 - Track.SStep(13, 18, Track.Height(x, z) - Track.Sea));
+        Vector2 Much(float x, float z) => new Vector2(Amount(x, z), Track.Height(x, z) - Track.Sea);
+        for (int z0 = -700; z0 < 700; z0 += tile)
+        {
+            // The same triangles as the terrain, so that the sand lies exactly on it.
+            var p = new List<Vector3>(); var uv = new List<Vector2>(); var much = new List<Vector2>(); var ix = new List<int>();
+            for (int z = z0; z < z0 + tile; z += step) for (int x = from; x < to; x += step)
+            {
+                if (Track.Height(x, z) < Track.Sea - 1.5f || Amount(x, z) + Amount(x + step, z) + Amount(x, z + step) + Amount(x + step, z + step) <= 0) continue;
+                int a = p.Count;
+                for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++)
+                {
+                    float u = x + i * step, v = z + j * step;
+                    p.Add(Track.ToUnity(u, TerrainY(u, v), v)); uv.Add(new Vector2(u, v) * .27f); much.Add(Much(u, v));
+                }
+                ix.AddRange(new[] { a, a + 2, a + 1, a + 1, a + 2, a + 3 });
+            }
+            if (p.Count == 0) continue;
+            var m = MakeMesh("TerrainSand", p, uv, ix, TerrainNormal); m.SetUVs(1, much); EditorUtility.SetDirty(m);
+            Add(root, "TerrainSand", m, sand, false);
+        }
+        // The strips beside the road have their own shape, the same as in World.
+        const int piece = 50; float[] verge = { 5.9f, 6.9f, 8.2f, 10.2f, 12.5f, 15, 17.5f, 20, 21 };
+        for (int first = 0; first < Track.N; first += piece) foreach (int side in new[] { -1, 1 })
+        {
+            var p = new List<Vector3>(); var uv = new List<Vector2>(); var much = new List<Vector2>(); var ix = new List<int>(); int n = Mathf.Min(piece, Track.N - first), w = verge.Length;
+            for (int k = 0; k <= n; k++) for (int j = 0; j < w; j++)
+            {
+                int i = Track.Mod(first + k), v = side > 0 ? j : w - 1 - j; float o = side * verge[v], x = Track.X[i] + Track.TZ[i] * o, z = Track.Z[i] - Track.TX[i] * o;
+                p.Add(Track.ToUnity(x, Track.Height(x, z) - (v == w - 1 ? .7f : v == 0 ? .03f : 0), z)); uv.Add(new Vector2(x, z) * .27f); much.Add(Much(x, z));
+                if (k < n && j < w - 1) { int a = k * w + j; ix.AddRange(new[] { a, a + w, a + 1, a + 1, a + w, a + w + 1 }); }
+            }
+            if (much.All(q => q.x <= 0)) continue;
+            var m = MakeMesh("VergeSand", p, uv, ix, TerrainNormal); m.SetUVs(1, much); EditorUtility.SetDirty(m);
+            Add(root, "VergeSand", m, sand, false);
+        }
+        // Fine columns at the shore, then wide ones out to the horizon.
+        var cols = new List<float>(); for (int o = -40; o <= 40; o += 4) cols.Add(o); cols.AddRange(new float[] { 70, 150, 400, 900, 1700 });
+        for (int z0 = -1500; z0 < 1500; z0 += 300)
+        {
+            var p = new List<Vector3>(); var uv = new List<Vector2>(); var ix = new List<int>(); int w = cols.Count, rows = Mathf.Abs(z0 + 150) < 750 ? 60 : 10;
+            for (int j = 0; j <= rows; j++) for (int i = 0; i < w; i++)
+            {
+                float z = z0 + 300f * j / rows, x = z >= -700 && z <= 700 ? cols[i] - Track.Offshore(0, z) : cols[i] + 370;
+                p.Add(Track.ToUnity(x, Track.Sea, z)); uv.Add(new Vector2(Mathf.Abs(z) >= 695 || i >= w - 5 ? 9 : Mathf.Clamp(Track.Sea - Track.Height(x, z), -1, 9), 0));
+                if (j < rows && i < w - 1) { int a = j * w + i; ix.AddRange(new[] { a, a + w, a + 1, a + 1, a + w, a + w + 1 }); }
+            }
+            Add(root, "TerrainSea", MakeMesh("TerrainSea", p, uv, ix, _ => Vector3.up), sea, false);
         }
     }
 
@@ -423,12 +483,14 @@ public static class DesertBuilder
                 var g = Add(root, file, mesh, mat, true).transform; g.gameObject.layer = tree ? PlayerCar.TreeLayer : PlayerCar.RockLayer;
                 g.GetComponent<MeshRenderer>().meshLodSelectionBias = 1;
                 g.localScale = Vector3.one * k; float yaw = R(0, 360); g.rotation = Quaternion.Euler(tree ? 0 : R(-11, 11), yaw, tree ? 0 : R(-11, 11));
-                if (Track.Locate(x, z).d < 32)
+                bool wet = Track.Height(x, z) < Track.Sea + .4f; // nothing stands in the sea
+                if (!wet && Track.Locate(x, z).d < 32)
                 {
                     var e = mesh.bounds.size * k; var kind = tree ? Solids.Kind.Tree : e.y * .82f < .32f ? Solids.Kind.Bump : Solids.Kind.Rock;
                     items.Add(new Solids.Item { x = x, z = z, yaw = -yaw * Mathf.Deg2Rad, a = tree ? .26f : e.x * .42f, b = tree ? .26f : e.z * .42f, kind = kind });
                 }
                 g.position = Track.ToUnity(x, Track.Height(x, z) - (tree ? .08f : s * .16f) - mesh.bounds.min.y * k, z);
+                if (wet) UnityEngine.Object.DestroyImmediate(g.gameObject);
             }
         }
 
@@ -555,7 +617,12 @@ public static class DesertBuilder
             else m = Convert(from, "Car " + key);
             // The paint's normal map is a metal-flake pattern meant for heavy tiling; without it the paint is clean.
             if (key.StartsWith("Paint")) { m.SetTexture("_BumpMap", null); m.DisableKeyword("_NORMALMAP"); m.SetFloat("_Metallic", .35f); }
-            if (key == "Tireside") { m.SetTexture("_BaseMap", null); m.SetColor("_BaseColor", new Color(.05f, .05f, .05f)); m.SetFloat("_Smoothness", .15f); }
+            // Dull rubber: with reflections the tread mirrored the bright sky and looked like ash from behind.
+            if (key is "Tireside" or "Tiretread")
+            {
+                m.SetTexture("_BaseMap", null); m.SetColor("_BaseColor", new Color(.05f, .05f, .05f)); m.SetFloat("_Smoothness", .1f);
+                m.SetFloat("_EnvironmentReflections", 0); m.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF"); m.SetFloat("_SpecularHighlights", 0); m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+            }
             if (key == "Brakelight") Glow(new Color(.7f, 0, 0)); if (key == "Headlight") Glow(new Color(.54f, .74f, 1));
             return mats[key] = m;
             void Glow(Color c) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", c); m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeDirectEmission; }

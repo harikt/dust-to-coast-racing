@@ -22,6 +22,7 @@ public class Race : MonoBehaviour
     public Rival[] rivals;
     public CarAudio sound;
     public CrashEffects effects;
+    public TyreMarks marks;
 
     public static readonly string[] LevelNames = { "Easy", "Medium", "Hard" };
     static readonly float[] LevelPace = { .8f, .91f, 1 };
@@ -85,7 +86,7 @@ public class Race : MonoBehaviour
         int n = rivals.Length; var grid = new int[n];
         for (int i = 0; i < n; i++) grid[i] = i;
         for (int i = n - 1; i > 0; i--) { int j = UnityEngine.Random.Range(0, i + 1); (grid[i], grid[j]) = (grid[j], grid[i]); }
-        cars.Clear(); effects.Clear(); message = "";
+        cars.Clear(); effects.Clear(); marks.Clear(); message = "";
         for (int k = 0; k < all.Count; k++)
         {
             var e = all[k]; int slot = e.Me ? n : grid[k];
@@ -252,7 +253,7 @@ public class Race : MonoBehaviour
                 Debug.Log($"RACE {e.name} finished at {Clock:F2}");
             }
         }
-        foreach (var e in all) if (!e.gone) { e.view.Pose(dt); Impact(e, dt); }
+        foreach (var e in all) if (!e.gone) { e.view.Pose(dt); Impact(e, dt); if (State != Phase.Count) marks.Tick(e.sim); }
         if (State != Phase.Count) order.Sort(byPlace);
         player.Follow(dt);
         sound.Tick(dt, this);

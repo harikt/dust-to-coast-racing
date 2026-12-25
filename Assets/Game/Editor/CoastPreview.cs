@@ -43,4 +43,35 @@ public static class CoastPreview
         cam.transform.position = At(22, 2); cam.transform.LookAt(Track.ToUnity(Track.X[c] + Track.TZ[c] * 45, Track.Sea, Track.Z[c] + 40)); Shot("coast_beach");
         cam.transform.position = Track.ToUnity(150, 130, -250); cam.transform.LookAt(Track.ToUnity(400, 0, 80)); Shot("coast_air"); QualitySettings.SetQualityLevel(before, true);
     }
+    /// Wheel close-ups: the tyres as they are (a) and with dull rubber (b).
+    public static void Wheels()
+    {
+        UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Game/Desert.unity");
+        int before = QualitySettings.GetQualityLevel(); QualitySettings.SetQualityLevel(System.Array.IndexOf(QualitySettings.names, "Mobile"), true);
+        var cam = Object.FindAnyObjectByType<Camera>(); var car = Object.FindAnyObjectByType<PlayerCar>().transform; ShaderUtil.allowAsyncCompilation = false;
+        const int w = 900, h = 600; var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32); cam.targetTexture = rt; var tex = new Texture2D(w * 3, h * 4, TextureFormat.RGB24, false);
+        for (int k = 0; k < 3; k++) cam.Render();
+        for (int b = 0; b < 2; b++)
+        {
+            if (b == 1) foreach (var n in new[] { "Car_Tiretread", "Car_Tireside" })
+            {
+                var m = AssetDatabase.LoadAssetAtPath<Material>($"Assets/Game/Generated/{n}.mat");
+                m.SetColor("_BaseColor", new Color(.05f, .05f, .05f)); m.SetFloat("_Smoothness", .1f);
+                m.SetFloat("_EnvironmentReflections", 0); m.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF"); m.SetFloat("_SpecularHighlights", 0); m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+            }
+            int place = 0;
+            foreach (int q in new[] { 180, 700 }) // towards the sun, away from it
+            {
+                car.SetPositionAndRotation(Track.ToUnity(Track.X[q], Track.Y[q] + .015f, Track.Z[q]), Quaternion.LookRotation(Track.ToUnity(Track.TX[q], 0, Track.TZ[q])));
+                int view = 0;
+                foreach (var (from, to) in new[] { (new Vector3(1.6f, 1, -4), new Vector3(.95f, .4f, -1.3f)), (new Vector3(4, .8f, -1.3f), new Vector3(.95f, .4f, -1.3f)), (new Vector3(-4, .8f, .1f), new Vector3(-.9f, .4f, .1f)) })
+                {
+                    cam.fieldOfView = view == 2 ? 58 : 32; cam.transform.position = car.TransformPoint(from); cam.transform.LookAt(car.TransformPoint(to)); cam.Render(); RenderTexture.active = rt;
+                    tex.ReadPixels(new Rect(0, 0, w, h), view * w, (3 - (b * 2 + place)) * h); view++;
+                }
+                place++;
+            }
+        }
+        File.WriteAllBytes(System.Environment.GetEnvironmentVariable("SHOTS") + "/wheels.png", tex.EncodeToPNG()); QualitySettings.SetQualityLevel(before, true);
+    }
 }

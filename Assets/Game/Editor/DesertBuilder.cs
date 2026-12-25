@@ -617,7 +617,12 @@ public static class DesertBuilder
             else m = Convert(from, "Car " + key);
             // The paint's normal map is a metal-flake pattern meant for heavy tiling; without it the paint is clean.
             if (key.StartsWith("Paint")) { m.SetTexture("_BumpMap", null); m.DisableKeyword("_NORMALMAP"); m.SetFloat("_Metallic", .35f); }
-            if (key == "Tireside") { m.SetTexture("_BaseMap", null); m.SetColor("_BaseColor", new Color(.05f, .05f, .05f)); m.SetFloat("_Smoothness", .15f); }
+            // Dull rubber: with reflections the tread mirrored the bright sky and looked like ash from behind.
+            if (key is "Tireside" or "Tiretread")
+            {
+                m.SetTexture("_BaseMap", null); m.SetColor("_BaseColor", new Color(.05f, .05f, .05f)); m.SetFloat("_Smoothness", .1f);
+                m.SetFloat("_EnvironmentReflections", 0); m.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF"); m.SetFloat("_SpecularHighlights", 0); m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+            }
             if (key == "Brakelight") Glow(new Color(.7f, 0, 0)); if (key == "Headlight") Glow(new Color(.54f, .74f, 1));
             return mats[key] = m;
             void Glow(Color c) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", c); m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeDirectEmission; }

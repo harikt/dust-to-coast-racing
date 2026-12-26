@@ -224,6 +224,10 @@ public class Hud : MonoBehaviour
         if (!on) return Mathf.Min(3.5f - Mathf.Abs(Mathf.Abs(x - 26) - ay) * .7f, 15 - ay);
         float r = Mathf.Sqrt(x * x + y * y); return Mathf.Min(3.2f - Mathf.Min(Mathf.Abs(r - 19), Mathf.Abs(r - 36)), (x - ay) * .7f);
     }
+    static void PlaceArrow(Image box, float x, float y)
+    {
+        var r = box.rectTransform; var at = new Vector2(x, y); if (r.anchorMin == at) return; r.anchorMin = at; r.anchorMax = at + new Vector2(.06f, .11f);
+    }
     // Points to the left.
     static float Arrow(float x, float y) { float ay = Mathf.Abs(y); return Mathf.Max(Mathf.Min((x + 42 - ay) * .7f, 2 - x), Mathf.Min(11 - ay, Mathf.Min(x + 5, 40 - x))); }
     static float Camera(float x, float y)
@@ -370,7 +374,9 @@ public class Hud : MonoBehaviour
         // Too fast for the bend ahead: say so, and turn the speed red until it is safe.
         bool fast = car.TooFast && race.State == Race.Phase.Run && !race.Me.Down;
         // The arrow comes about 3 seconds before the bend, and changes to the next one shortly before the end of a bend.
-        float v = car.Sim.vx, from = car.Sim.loc.s + Mathf.Max(v, 0) * .4f; int bend = race.State == Race.Phase.Run && !race.Me.Down ? Track.BendAhead(from, fast ? 220 : Mathf.Max(45, v * 2.6f)) : 0;
+        float v = car.Sim.vx, from = car.Sim.loc.s + Mathf.Max(v, 0) * .4f; int bend = race.State == Race.Phase.Run && !race.Me.Down && (seat || message.text == "" && big.text == "") ? Track.BendAhead(from, fast ? 220 : Mathf.Max(45, v * 2.6f)) : 0;
+        // From the seat on the side of the bend; from behind in the middle, under the health bar, where messages appear too.
+        PlaceArrow(bendLeft, seat ? .32f : .47f, seat ? .555f : .675f); PlaceArrow(bendRight, seat ? .62f : .47f, seat ? .555f : .675f);
         Show(bendLeft.gameObject, bend > 0); Show(bendRight.gameObject, bend < 0);
         Show(brake.gameObject, fast && !seat); speed.color = fast ? Warn : Color.white; speedEdge.enabled = fast;
         if (!race.MenuOpen && Time.unscaledTime >= nextMap)

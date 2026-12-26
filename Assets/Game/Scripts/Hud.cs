@@ -29,7 +29,7 @@ public class Hud : MonoBehaviour
     readonly List<(Race.Entry entry, RectTransform at)> dots = new();
     int count; float elapsed, nextText, nextMap, nextDrive;
     Font font; Transform play, map;
-    Text place, speed, perf, big, list, auto, sound, message, health, brake, brakePad; Image bar; Outline speedEdge;
+    Text place, speed, perf, big, list, auto, sound, message, health, brake, brakePad; Image bar, strip; Outline speedEdge;
     RectTransform preview; RawImage photo, photoMap; Text title; GameObject menu, finish, credits, resume, leave; UnityEngine.InputSystem.InputAction backKey;
 
     void Awake()
@@ -168,15 +168,18 @@ public class Hud : MonoBehaviour
     void MakeMenu()
     {
         MakePreview();
+        strip = Box(transform, new Rect(.62f, .03f, .365f, .075f), new Color(0, 0, 0, .7f)); strip.raycastTarget = false;
+        var about = Label(strip.transform, new Rect(.03f, 0, .94f, 1), 22); about.supportRichText = true; refresh.Add(() => { var v = car.vehicles[race.Vehicle]; about.text = $"<b>{v.title}</b>   {v.about}"; });
         menu = Box(transform, new Rect(.02f, .03f, .58f, .94f), new Color(0, 0, 0, .82f)).gameObject; var m = menu.transform;
-        const float High = .088f; Label(m, new Rect(.04f, .885f, .92f, .11f), 44).text = "Dust to Coast Racing";
-        Row(.785f, "Track", Enumerable.Range(0, Track.Count).Select(Track.Name).ToArray(), () => race.Circuit, v => race.Circuit = v);
-        Row(.685f, "Rivals", Race.LevelNames, () => race.Level, v => race.Level = v);
-        Row(.585f, "Laps", new[] { "1", "3", "5" }, () => race.Laps / 2, v => race.Laps = v * 2 + 1);
-        Row(.485f, "Damage", new[] { "Off", "Respawn", "Knockout" }, () => (int)race.Damage, v => race.Damage = (Race.DamageMode)v);
-        Row(.385f, "Steering help", new[] { "Off", "On" }, () => car.HelpOn ? 1 : 0, v => car.HelpOn = v == 1);
-        Name(.285f, "Number plate"); Field(new Rect(.32f, .285f, .3f, High), 8, race.PlayerPlate, s => { race.PlayerPlate = CarMarks.CleanPlate(s); return race.PlayerPlate; });
-        var n = Label(m, new Rect(.63f, .285f, .2f, High), 24); n.text = "Race no."; Field(new Rect(.83f, .285f, .13f, High), 2, race.PlayerNumber, s => { race.PlayerNumber = CarMarks.CleanNumber(s); return race.PlayerNumber; });
+        const float High = .077f; Label(m, new Rect(.04f, .885f, .92f, .11f), 44).text = "Dust to Coast Racing";
+        Row(.80f, "Track", Enumerable.Range(0, Track.Count).Select(Track.Name).ToArray(), () => race.Circuit, v => race.Circuit = v);
+        Row(.7135f, "Vehicle", car.vehicles.Select(v => v.title).ToArray(), () => race.Vehicle, v => race.Vehicle = v);
+        Row(.627f, "Rivals", Race.LevelNames, () => race.Level, v => race.Level = v);
+        Row(.5405f, "Laps", new[] { "1", "3", "5" }, () => race.Laps / 2, v => race.Laps = v * 2 + 1);
+        Row(.454f, "Damage", new[] { "Off", "Respawn", "Knockout" }, () => (int)race.Damage, v => race.Damage = (Race.DamageMode)v);
+        Row(.3675f, "Steering help", new[] { "Off", "On" }, () => car.HelpOn ? 1 : 0, v => car.HelpOn = v == 1);
+        Name(.281f, "Number plate"); Field(new Rect(.32f, .281f, .3f, High), 8, race.PlayerPlate, s => { race.PlayerPlate = CarMarks.CleanPlate(s); return race.PlayerPlate; });
+        var n = Label(m, new Rect(.63f, .281f, .2f, High), 24); n.text = "Race no."; Field(new Rect(.83f, .281f, .13f, High), 2, race.PlayerNumber, s => { race.PlayerNumber = CarMarks.CleanNumber(s); return race.PlayerNumber; });
         var go = Button(m, new Rect(.04f, .13f, .6f, .135f), race.Begin); go.text = "Start race"; go.fontSize = 36; go.transform.parent.GetComponent<Image>().color = Go;
         resume = Button(m, new Rect(.66f, .13f, .3f, .135f), race.CloseMenu).transform.parent.gameObject; resume.GetComponentInChildren<Text>().text = "Resume";
         sound = Button(m, new Rect(.04f, .025f, .3f, .09f), () => race.sound.Muted = !race.sound.Muted);
@@ -271,7 +274,7 @@ public class Hud : MonoBehaviour
         if (count < frames.Length) frames[count++] = dt;
         elapsed += dt;
         if (race.MenuOpen && !menu.activeSelf) Refresh();
-        Show(menu, race.MenuOpen); Show(preview.gameObject, race.MenuOpen); if (race.MenuOpen) CropPhoto(); Show(play.gameObject, !race.MenuOpen); Show(resume, race.CanResume);
+        Show(menu, race.MenuOpen); Show(preview.gameObject, race.MenuOpen); Show(strip.gameObject, race.MenuOpen); if (race.MenuOpen) CropPhoto(); Show(play.gameObject, !race.MenuOpen); Show(resume, race.CanResume);
         bool counting = race.State == Race.Phase.Count, over = race.State == Race.Phase.Finished;
         big.text = counting ? race.Countdown > 3 ? "Ready" : Mathf.CeilToInt(race.Countdown).ToString() : race.Clock < 1 ? "GO" : "";
         brakePad.text = race.State == Race.Phase.Run && !race.Me.Down && car.Sim.WillReverse ? "Reverse" : "Brake";

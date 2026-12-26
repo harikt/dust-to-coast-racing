@@ -1,11 +1,11 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-/// The player's controls, autopilot and chase camera. Race calls these each frame.
-[RequireComponent(typeof(CarView))]
+/// The player's controls, autopilot and chase camera, for whichever vehicle is in use. Race calls these each frame.
 public class PlayerCar : MonoBehaviour
 {
-    public CarView view;
+    [Tooltip("The one in the race")] public CarView view;
+    [Tooltip("All that can be picked, in the order of the menu")] public CarView[] vehicles;
     public Camera cam;
     public bool Auto;
     /// True while the car is too fast for the bend ahead (shown as a warning).
@@ -26,13 +26,22 @@ public class PlayerCar : MonoBehaviour
         cam.layerCullDistances = far;
     }
 
+    /// The vehicle to race with.
+    public void Use(int i) { view = vehicles[i]; view.Tune(); Show(i); }
+    /// Shows a vehicle where the player's stands. In the menu this may be another one than in the paused race.
+    void Show(int i)
+    {
+        vehicles[i].transform.SetPositionAndRotation(view.transform.position, view.transform.rotation);
+        for (int k = 0; k < vehicles.Length; k++) if (vehicles[k].gameObject.activeSelf != (k == i)) vehicles[k].gameObject.SetActive(k == i);
+    }
+
     public void ToggleAuto() { Auto = !Auto; pilot.Forget(); }
 
     /// Call after the car has been moved to a new place.
     public void Snap()
     {
         yaw = Sim.h; steerIn = brakeIn = 0; pilot.Forget(); view.Settle();
-        camY = transform.position.y + 1.5f; Follow(0);
+        camY = view.transform.position.y + view.eyeUp; Follow(0);
     }
 
     /// Park at a track sample with a fixed camera (used by Bench).
@@ -54,7 +63,7 @@ public class PlayerCar : MonoBehaviour
     {
         if (s.vx > 4)
         {
-            float turn = Mathf.Abs(s.ay) / ((s.dirt ? .72f : 1.28f) * CarSim.G), slide = Mathf.Abs(Mathf.Atan2(s.vy - CarSim.LR * s.r, s.vx));
+            float turn = Mathf.Abs(s.ay) / ((s.dirt ? .72f * s.sandGrip : 1.28f) * CarSim.G), slide = Mathf.Abs(Mathf.Atan2(s.vy - CarSim.LR * s.r, s.vx));
             want *= Mathf.Lerp(1, .85f, turn) * Mathf.Lerp(1, s.dirt ? .85f : .6f, Mathf.InverseLerp(.12f, .3f, slide));
         }
         return Mathf.MoveTowards(now, want, (want > now ? 5 : 10) * dt);
@@ -79,10 +88,10 @@ public class PlayerCar : MonoBehaviour
     static bool Warn(CarSim s, bool was) => s.vx > 12 && s.vx > Driver.SafeSpeed(s.loc.s + s.vx * .5f, 10.8f, 8, true) + (was ? 0 : 1.5f);
 
     /// Behind the menu: the car stands to the right of the panel.
-    public void MenuView()
+    public void MenuView(int vehicle)
     {
-        var t = transform; var at = t.TransformPoint(-2.6f, 1.5f, -5.2f); at.y = Mathf.Max(at.y, Track.Height(-at.x, at.z) + .6f);
-        cam.fieldOfView = 46; cam.transform.position = at; cam.transform.LookAt(t.TransformPoint(0, .5f, 0)); cam.transform.Rotate(0, -19, 0, Space.World);
+        Show(vehicle); var v = vehicles[vehicle]; var t = v.transform; float far = v.eyeBack / 5.5f; var at = t.TransformPoint(-2.6f * far, 1.5f * far, -5.2f * far); at.y = Mathf.Max(at.y, Track.Height(-at.x, at.z) + .6f);
+        cam.fieldOfView = 46; cam.transform.position = at; cam.transform.LookAt(t.TransformPoint(0, v.lookUp - .42f, 0)); cam.transform.Rotate(0, -19, 0, Space.World);
     }
 
     public void Drive(float dt, List<CarSim> cars)
@@ -105,18 +114,21 @@ public class PlayerCar : MonoBehaviour
         Sim.Step(dt, help ? Help(Sim, steerIn) : steerIn, c.brake > .1f ? 0 : c.gas, brakeIn);
     }
 
+    /// Back from the menu to the vehicle in the race.
+    public void Return() { Show(System.Array.IndexOf(vehicles, view)); Follow(1); }
+
     public void Follow(float dt)
     {
         var s = Sim;
         float k = Mathf.Clamp01(s.Speed / 60), want = s.h + Mathf.Atan2(s.vy, Mathf.Max(s.vx, 6)) * .6f;
         yaw += Mathf.DeltaAngle(yaw * Mathf.Rad2Deg, want * Mathf.Rad2Deg) * Mathf.Deg2Rad * (1 - Mathf.Exp(-6.5f * dt));
-        float dist = 5.5f + k * .7f, sn = Mathf.Sin(yaw), cs = Mathf.Cos(yaw), x = s.x - sn * dist, z = s.z - cs * dist, y = transform.position.y;
-        camY = Mathf.Max(Track.Height(x, z) + .6f, Mathf.Lerp(camY, y + 1.5f, 1 - Mathf.Exp(-9 * dt)));
+        float dist = view.eyeBack + k * .7f, sn = Mathf.Sin(yaw), cs = Mathf.Cos(yaw), x = s.x - sn * dist, z = s.z - cs * dist, y = view.transform.position.y;
+        camY = Mathf.Max(Track.Height(x, z) + .6f, Mathf.Lerp(camY, y + view.eyeUp, 1 - Mathf.Exp(-9 * dt)));
         // Rough ground shakes the view.
         float rough = s.dirt ? Mathf.Clamp01(s.Speed / 25) : 0; shake = Mathf.MoveTowards(shake, rough, 4 * dt);
         float t = Time.time * 13, up = (Mathf.PerlinNoise(t, 0) - .5f) * .16f * shake, across = (Mathf.PerlinNoise(0, t) - .5f) * .1f * shake;
         cam.transform.position = Track.ToUnity(x + cs * across, camY + up, z - sn * across);
-        cam.transform.LookAt(Track.ToUnity(s.x + sn * 4, y + .92f + up * .4f, s.z + cs * 4));
+        cam.transform.LookAt(Track.ToUnity(s.x + sn * 4, y + view.lookUp + up * .4f, s.z + cs * 4));
         cam.fieldOfView = 46 + k * 15;
     }
 }

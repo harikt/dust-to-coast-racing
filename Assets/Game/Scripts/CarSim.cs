@@ -8,6 +8,9 @@ public class CarSim
     static readonly Vector2[] Outline = { new(.82f, 2.43f), new(1.07f, 2.1f), new(1.15f, 1.65f), new(1.15f, .1f), new(1.15f, -1.5f), new(1.12f, -1.94f) };
 
     public float x, z, h, vx, vy, r, steer, ax, ay, stun, slip, gas, brake, scrape, power = 360000;
+    /// What sets a vehicle apart; the car has 1 everywhere. traction = grip for driving off (four-wheel drive), drag = air,
+    /// sandDrag = slowing on sand before it gets deep, sandGrip = grip there, frail = health lost in a crash.
+    public float traction = 1, drag = 1, sandDrag = 1, sandGrip = 1, frail = 1;
     /// Events since they were last cleared: hardest impact (m/s), jolt over a low stone (0-1).
     public float hit, thud, jolt;
     public bool hitMetal;
@@ -61,27 +64,27 @@ public class CarSim
     void Sub(float dt, float steerIn, float gas, float brake, bool angle)
     {
         loc = Track.Locate(x, z); dirt = loc.d > Track.Half + .6f;
-        float mu = dirt ? .72f : 1.28f;
+        float mu = dirt ? .72f * sandGrip : 1.28f;
         stun = Mathf.Max(0, stun - dt); scrape = Mathf.Max(0, scrape - dt);
         float v = Mathf.Abs(vx), lim = SteerLimit(v);
         steer += Mathf.Clamp((angle ? Mathf.Clamp(steerIn, -.45f, .45f) : steerIn * lim) - steer, -1.7f * dt, 1.7f * dt);
         float shift = steady && ax < 0 ? .06f : .17f, fzf = M * G * LR / L - M * ax * shift, fzr = M * G * LF / L + M * ax * shift;
-        float drive = gas * Mathf.Min(power * (hp < 50 ? .72f + .0056f * hp : 1) / Mathf.Max(v, 8), fzr * mu * .97f), br = brake * M * G * (steady ? dirt ? SandBrake : mu * 1.06f : mu * .92f);
+        float drive = gas * Mathf.Min(power * (hp < 50 ? .72f + .0056f * hp : 1) / Mathf.Max(v, 8), fzr * mu * .97f * traction), br = brake * M * G * (steady ? dirt ? SandBrake : mu * 1.06f : mu * .92f);
         if (brake <= 0) rolled = false; else if (vx < -1.5f && !backing) rolled = true;
         if (vx > .6f) backing = false; else if (brake > 0 && !rolled && Speed < 1.5f) backing = true;
         if (brake > 0 && vx < .6f && (backing || !steady)) { br = 0; drive = steady ? -brake * 9500 * Mathf.Clamp01((vx + 12) / 2) : -brake * 4200 * (vx > -9 ? 1 : 0); }
         float dir = Mathf.Clamp(vx, -1, 1);
         // Sand drags far more than in the demo, where it slowed the car no more than the road did.
-        float res = .42f * vx * v + (dirt ? (.1f * G + .0025f * v * v) * M : .014f * M * G) * dir + (gas > 0 || brake > 0 ? 0 : 900 * dir);
+        float res = .42f * drag * vx * v + (dirt ? (.1f * G + .0025f * v * v) * sandDrag * M : .014f * M * G) * dir + (gas > 0 || brake > 0 ? 0 : 900 * dir);
         // Traction control: spend only the grip cornering leaves over.
         float sg = ay / (mu * G);
-        if (drive > 0) drive = Mathf.Min(drive, fzr * mu * Mathf.Sqrt(Mathf.Max(.04f, 1 - sg * sg)));
+        if (drive > 0) drive = Mathf.Min(drive, fzr * mu * traction * Mathf.Sqrt(Mathf.Max(.04f, 1 - sg * sg)));
         float fyf = 0, fyr = 0, vd = Mathf.Max(v, 3); bool dyn = Speed > 4;
         slip = 0;
         if (dyn)
         {
             float af = Mathf.Atan2(vy + LF * r, vd) - (steer + (hp < 25 ? .004f * pull : 0)) * JsSign(vx), ar = Mathf.Atan2(vy - LR * r, vd);
-            float use = Mathf.Clamp((drive > 0 ? drive : br * (steady ? .12f : .35f)) / (fzr * mu), 0, .94f);
+            float use = Mathf.Clamp((drive > 0 ? drive / traction : br * (steady ? .12f : .35f)) / (fzr * mu), 0, .94f);
             fyf = Tire(af, fzf * mu); fyr = Tire(ar, fzr * mu * 1.12f) * Mathf.Sqrt(1 - use * use * .75f);
             slip = Mathf.Max(Mathf.Abs(ar), Mathf.Abs(Mathf.Atan2(vy + LF * r, vd) - steer));
         }

@@ -25,7 +25,7 @@ public static class TrackPictures
         for (int k = 0; k < race.worlds.Length; k++) race.worlds[k].SetActive(k == c);
         foreach (var r in race.rivals) r.view.gameObject.SetActive(false);
         QualitySettings.SetQualityLevel(Array.IndexOf(QualitySettings.names, "Mobile"), true); ShaderUtil.allowAsyncCompilation = false; Track.Use(c);
-        int i = Track.Mod(Mathf.RoundToInt(s / Track.Ds)); float x = Track.X[i] + Track.TZ[i] * lat, z = Track.Z[i] - Track.TX[i] * lat; var car = race.player.transform; var cam = race.player.GetComponentInChildren<Camera>() ?? UnityEngine.Object.FindAnyObjectByType<Camera>();
+        int i = Track.Mod(Mathf.RoundToInt(s / Track.Ds)); float x = Track.X[i] + Track.TZ[i] * lat, z = Track.Z[i] - Track.TX[i] * lat; var car = race.player.view.transform; var cam = race.player.cam;
         car.SetPositionAndRotation(Track.ToUnity(x, Track.Y[i] + .015f, z), Quaternion.LookRotation(Track.ToUnity(Track.TX[i], (Track.Y[Track.Mod(i + 1)] - Track.Y[i]) / Track.Ds, Track.TZ[i])));
         var rt = new RenderTexture(W * 2, H * 2, 24); cam.targetTexture = rt; cam.fieldOfView = 34; cam.transform.SetPositionAndRotation(car.TransformPoint(eye), car.rotation * Quaternion.Euler(4.5f, turn, 0));
         for (int k = 0; k < 3; k++) cam.Render();

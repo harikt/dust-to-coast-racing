@@ -31,17 +31,17 @@ public static class DesertBuilder
         World(world);
         Scenery(world);
         var model = Car(); model.gameObject.AddComponent<CarDamage>(); Marks(model); CarKit.Fit(model); var rivals = Rivals(model); Signs(world); Coast(world);
-        var car = model.gameObject.AddComponent<PlayerCar>(); car.view = model;
+        var car = new GameObject("Player").AddComponent<PlayerCar>(); car.view = model; car.vehicles = new[] { model, OffRoader.Vehicle(model) };
         var cam = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener)) { tag = "MainCamera" }.GetComponent<Camera>();
         cam.nearClipPlane = .3f; cam.farClipPlane = 1200; cam.allowHDR = false;
         cam.GetUniversalAdditionalCameraData().renderPostProcessing = false;
         car.cam = cam;
-        foreach (var q in car.GetComponentsInChildren<MeshRenderer>()) q.meshLodSelectionBias = 1; // half the triangles; no visible change from the chase camera
+        foreach (var q in model.GetComponentsInChildren<MeshRenderer>()) q.meshLodSelectionBias = 1; // half the triangles; no visible change from the chase camera
         // Frame the car in the saved scene too, so the editor view is useful before pressing Play.
         int s = Track.StartIndex - 6;
-        car.transform.SetPositionAndRotation(Track.ToUnity(Track.X[s], Track.Y[s] + .015f, Track.Z[s]), Quaternion.LookRotation(Track.ToUnity(Track.TX[s], 0, Track.TZ[s])));
-        cam.transform.position = car.transform.TransformPoint(0, 1.5f, -5.5f); cam.transform.LookAt(car.transform.TransformPoint(0, .92f, 4));
-        var race = new GameObject("Race").AddComponent<Race>(); race.player = car; race.rivals = rivals;
+        foreach (var v in car.vehicles) v.transform.SetPositionAndRotation(Track.ToUnity(Track.X[s], Track.Y[s] + .015f, Track.Z[s]), Quaternion.LookRotation(Track.ToUnity(Track.TX[s], 0, Track.TZ[s])));
+        cam.transform.position = model.transform.TransformPoint(0, 1.5f, -5.5f); cam.transform.LookAt(model.transform.TransformPoint(0, .92f, 4));
+        var race = new GameObject("Race").AddComponent<Race>(); car.vehicles[1].gameObject.SetActive(false); race.player = car; race.rivals = rivals;
         var hud = new GameObject("Hud").AddComponent<Hud>(); hud.car = car; hud.race = race; hud.creditsText = Load<TextAsset>("Assets/Game/CREDITS.txt"); var maps = new List<Texture2D> { CircuitMap() }; var lengths = new List<float> { Track.Length }; hud.dot = Dot();
         race.sound = Sound(); race.effects = Effects();
         race.marks = new GameObject("TyreMarks").AddComponent<TyreMarks>(); race.marks.material = Save(new Material(Load<Shader>(Art + "TyreMarks.shader")), "TyreMarks.mat");
@@ -75,10 +75,10 @@ public static class DesertBuilder
             if (up <= 0) throw new Exception(f.name + " faces down");
         }
         var b = new Bounds();
-        foreach (var f in car.GetComponentsInChildren<MeshFilter>())
+        foreach (var f in car.view.GetComponentsInChildren<MeshFilter>())
         {
             if (f.name == "Blob") continue;
-            var q = f.sharedMesh.bounds; q.center += car.transform.InverseTransformPoint(f.transform.position); b.Encapsulate(q);
+            var q = f.sharedMesh.bounds; q.center += car.view.transform.InverseTransformPoint(f.transform.position); b.Encapsulate(q);
         }
         Debug.Log($"Car size {b.size}, centre {b.center}");
         if (b.size.z < 4 || b.size.y > 1.6f || b.min.y < -.1f) throw new Exception("Car is not lying flat: " + b);

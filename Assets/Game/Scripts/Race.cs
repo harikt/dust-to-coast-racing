@@ -34,11 +34,12 @@ public class Race : MonoBehaviour
     // Menu choices. They are remembered, and take effect when a race starts.
     public int Level { get => PlayerPrefs.GetInt("level", 1); set => PlayerPrefs.SetInt("level", value); }
     public int Circuit { get => Mathf.Clamp(PlayerPrefs.GetInt("track", 0), 0, Track.Count - 1); set => PlayerPrefs.SetInt("track", value); }
+    public int Vehicle { get => Mathf.Clamp(PlayerPrefs.GetInt("vehicle", 0), 0, player.vehicles.Length - 1); set { PlayerPrefs.SetInt("vehicle", value); if (MenuOpen) player.MenuView(Vehicle); } }
     public int Laps { get => PlayerPrefs.GetInt("laps", 3); set => PlayerPrefs.SetInt("laps", value); }
     public DamageMode Damage { get => (DamageMode)PlayerPrefs.GetInt("damage", 1); set => PlayerPrefs.SetInt("damage", (int)value); }
     public string PlayerPlate { get => PlayerPrefs.GetString("plate", "RACER 01"); set { PlayerPrefs.SetString("plate", value); Mark(); } }
     public string PlayerNumber { get => PlayerPrefs.GetString("number", "1"); set { PlayerPrefs.SetString("number", value); Mark(); } }
-    void Mark() => player.GetComponent<CarMarks>().Set(PlayerPlate, PlayerNumber);
+    void Mark() { foreach (var v in player.vehicles) v.GetComponent<CarMarks>().Set(PlayerPlate, PlayerNumber); }
 
     public int RaceLaps { get; private set; } = 3;
     public DamageMode RaceDamage { get; private set; }
@@ -72,13 +73,13 @@ public class Race : MonoBehaviour
             r.view.sim.power = 360000 * (.95f + .05f * r.pace);
             all.Add(new Entry { name = r.name, color = r.color, view = r.view, sim = r.view.sim, damage = r.view.GetComponent<CarDamage>(), driver = new Driver() });
         }
-        all.Add(Me = new Entry { name = "You", color = new Color(.77f, .13f, .17f), view = player.view, sim = player.Sim, damage = player.GetComponent<CarDamage>() });
+        all.Add(Me = new Entry { name = "You", color = new Color(.77f, .13f, .17f), view = player.view, sim = player.Sim, damage = player.view.GetComponent<CarDamage>() });
         Mark(); Restart(); OpenMenu(); CanResume = false;
     }
 
     /// Opening the menu pauses the race.
-    public void OpenMenu() { CanResume = State != Phase.Finished; MenuOpen = true; sound.Silence(); player.MenuView(); PlayerPrefs.Save(); }
-    public void CloseMenu() { MenuOpen = false; player.Follow(1); }
+    public void OpenMenu() { CanResume = State != Phase.Finished; MenuOpen = true; sound.Silence(); player.MenuView(Vehicle); PlayerPrefs.Save(); }
+    public void CloseMenu() { MenuOpen = false; player.Return(); }
     /// Start a race with the menu's choices, the player driving.
     public void Begin() { player.Auto = false; Restart(); }
 
@@ -92,6 +93,7 @@ public class Race : MonoBehaviour
     public void Restart()
     {
         UseCircuit(Circuit);
+        player.Use(Vehicle); Me.view = player.view; Me.sim = player.Sim; Me.damage = player.view.GetComponent<CarDamage>();
         MenuOpen = false; raceLevel = Mathf.Clamp(Level, 0, 2); RaceLaps = Laps; RaceDamage = Damage;
         // Rivals start in random order with the player at the back.
         int n = rivals.Length; var grid = new int[n];
@@ -149,11 +151,11 @@ public class Race : MonoBehaviour
     {
         if (RaceDamage == DamageMode.Off || State == Phase.Count || e.Done || e.Down || e.safe > 0 || v < 2) return;
         // One crash touches for many frames: charge only its worst moment.
-        float cost = .25f * Mathf.Pow(v, 1.8f) * (e.Me ? LevelHurt[raceLevel] : 1), add = Mathf.Max(0, cost - (e.sting > 0 ? e.took : 0));
+        float cost = .25f * Mathf.Pow(v, 1.8f) * (e.Me ? LevelHurt[raceLevel] : 1) * e.sim.frail, add = Mathf.Max(0, cost - (e.sting > 0 ? e.took : 0));
         if (add <= 0) return;
         e.took = Mathf.Max(cost, e.sting > 0 ? e.took : 0); e.sting = .35f; e.clean = 0;
         float was = e.sim.hp; e.sim.hp = Mathf.Max(0, was - add);
-        if (was >= 25 && e.sim.hp < 25) { e.sim.pull = UnityEngine.Random.value < .5f ? -1 : 1; if (e.Me && e.sim.hp > 0) Say("Car badly damaged"); }
+        if (was >= 25 && e.sim.hp < 25) { e.sim.pull = UnityEngine.Random.value < .5f ? -1 : 1; if (e.Me && e.sim.hp > 0) Say(player.view.title + " badly damaged"); }
         if (e.sim.hp > 0) return;
         if (RaceDamage == DamageMode.Knockout)
         {

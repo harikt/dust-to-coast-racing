@@ -63,8 +63,8 @@ public class Bench : MonoBehaviour
             Hide("no coast", r => r.name is "TerrainSea" or "TerrainSand" or "VergeSand"),
             Hide("no verge+road", r => r.name.StartsWith("Verge") || r.name == "Road"),
             Hide("no rocks+trees", r => r.name.StartsWith("namaq") || r.name.StartsWith("quiver")),
-            Hide("no car", r => r.GetComponentInParent<PlayerCar>()),
-            Hide("no rivals", r => r.GetComponentInParent<CarView>() && !r.GetComponentInParent<PlayerCar>()),
+            Hide("no car", r => r.GetComponentInParent<CarView>() == car.view),
+            Hide("no rivals", r => r.GetComponentInParent<CarView>() && r.GetComponentInParent<CarView>() != car.view),
         };
         for (int round = 0; round < rounds; round++)
             foreach (var t in tests)

@@ -63,7 +63,7 @@ public class CarAudio : MonoBehaviour
             if (i > 0 && rpm < LayerRpm[i]) w = Mathf.InverseLerp(Lower(i - 1), Upper(i), rpm);
             else if (i < layers.Length - 1 && rpm >= LayerRpm[i]) w = 1 - Mathf.InverseLerp(Lower(i), Upper(i + 1), rpm);
             else if (i == layers.Length - 1) w = 1;
-            layers[i].volume = Mathf.Sin(w * Mathf.PI / 2) * loud; layers[i].pitch = Mathf.Clamp(rpm / LayerRpm[i], .3f, 3);
+            layers[i].volume = Mathf.Sin(w * Mathf.PI / 2) * loud; layers[i].pitch = Mathf.Clamp(rpm / LayerRpm[i] * race.player.view.voice, .3f, 3);
         }
         tone.cutoffFrequency = Mathf.Lerp(tone.cutoffFrequency, 700 + rpm * .35f + gas * 5000, 1 - Mathf.Exp(-dt / .05f));
 

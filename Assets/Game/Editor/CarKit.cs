@@ -9,7 +9,7 @@ using UnityEngine.Rendering;
 /// The flat parts are laid onto the body by measuring it, so they follow its curves.
 public static class CarKit
 {
-    class Shape
+    internal class Shape
     {
         public readonly List<Vector3> pos = new(), nor = new(); public readonly List<Vector2> uv = new(); public readonly List<int> idx = new();
         public int V(Vector3 p, Vector3 n, Vector2 t = default) { pos.Add(p); nor.Add(n.normalized); uv.Add(t); return pos.Count - 1; }

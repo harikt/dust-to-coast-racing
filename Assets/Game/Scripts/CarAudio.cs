@@ -13,6 +13,8 @@ public class CarAudio : MonoBehaviour
     AudioSource[] layers, rivals; AudioSource windS, gravelS, scrapeS, squealS, shots; AudioLowPassFilter tone;
     int gear = 1, lastCount; float rpm = 900, cut; bool muted;
 
+    public int Gear => gear;
+    public float Rpm => rpm;
     public bool Muted
     {
         get => muted;

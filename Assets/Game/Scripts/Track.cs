@@ -87,6 +87,15 @@ public static class Track
     public static int Mod(int i) => Mod(i, N);
     /// Shortest signed distance along the lap.
     public static float Wrap(float d) { d %= Length; return d > Length / 2 ? d - Length : d < -Length / 2 ? d + Length : d; }
+    /// The first bend that starts within `reach` metres of s, or the one s is in: 1 left, -1 right, 0 none. The same bends as the road signs.
+    public static int BendAhead(float s, float reach)
+    {
+        int i = Mathf.FloorToInt(s / Ds + .5f);
+        for (int d = 0; d * Ds <= reach; d++) { int a = Turn(i + d); if (a != 0 && a == Turn(i + d + 4)) return a; }
+        return 0;
+        // A bend needs less than about 155 km/h.
+        static int Turn(int j) { j = Mod(j); float k = Mathf.Max(Mathf.Abs(K[j]), Mathf.Abs(LineK[j])); return Mathf.Abs(K[j]) > .003f && k > 10.8f / (43 * 43) ? K[j] > 0 ? 1 : -1 : 0; }
+    }
     public static float SStep(float a, float b, float x) { float t = Mathf.Clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); }
 
     static Track() => Use(0);

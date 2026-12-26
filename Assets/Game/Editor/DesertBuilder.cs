@@ -30,7 +30,7 @@ public static class DesertBuilder
         Lighting();
         World(world);
         Scenery(world);
-        var model = Car(); model.gameObject.AddComponent<CarDamage>(); Marks(model); CarKit.Fit(model); var rivals = Rivals(model); Signs(world); Coast(world);
+        var model = Car(); model.gameObject.AddComponent<CarDamage>(); Marks(model); CarKit.Fit(model); var rivals = Rivals(model); Inside.Fit(model); Signs(world); Coast(world);
         var car = new GameObject("Player").AddComponent<PlayerCar>(); car.view = model; car.vehicles = new[] { model, OffRoader.Vehicle(model) };
         var cam = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener)) { tag = "MainCamera" }.GetComponent<Camera>();
         cam.nearClipPlane = .3f; cam.farClipPlane = 1200; cam.allowHDR = false;

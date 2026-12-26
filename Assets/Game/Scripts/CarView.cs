@@ -8,6 +8,8 @@ public class CarView : MonoBehaviour
     [Tooltip("Name in the start menu, and what it is good at")] public string title = "Car", about = "Fast on the road";
     public float wheelRadius = CarSim.WheelRadius, lean = 1;
     [Tooltip("Chase camera: height, distance behind, height it looks at")] public float eyeUp = 1.5f, eyeBack = 5.5f, lookUp = .92f;
+    [Header("Driver's view, see Inside.cs in the editor folder. Empty: this vehicle has none.")] public GameObject inside; public Transform insideWheel; public Vector3 eye;
+    [Tooltip("Outside parts that would block the driver's view")] public Renderer[] notInside;
     [Tooltip("Pitch of the engine sound")] public float voice = 1;
     [Tooltip("How it drives, see CarSim")] public float power = 360000, traction = 1, drag = 1, sandDrag = 1, sandGrip = 1, frail = 1;
     public readonly CarSim sim = new CarSim();

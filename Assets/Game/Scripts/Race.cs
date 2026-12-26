@@ -80,10 +80,10 @@ public class Race : MonoBehaviour
     }
 
     /// Opening the menu pauses the race.
-    public void OpenMenu() { CanResume = State != Phase.Finished; MenuOpen = true; sound.Silence(); player.MenuView(Vehicle); PlayerPrefs.Save(); }
+    public void OpenMenu() { CanResume = State != Phase.Finished; MenuOpen = true; sound.Silence(); player.MenuView(Vehicle); player.Keep(); PlayerPrefs.Save(); }
     public void CloseMenu() { MenuOpen = false; player.Return(); DriveInput.Centre(); }
     /// Start a race with the menu's choices, the player driving.
-    public void Begin() { player.Auto = false; Restart(); }
+    public void Begin() { player.Auto = false; player.Keep(); if (DriveInput.Tilting) PlayerPrefs.SetInt("tiltRaces", PlayerPrefs.GetInt("tiltRaces", 0) + 1); Restart(); }
 
     void UseCircuit(int c)
     {

@@ -10,6 +10,9 @@ public class PlayerCar : MonoBehaviour
     public bool Auto;
     /// True while the car is too fast for the bend ahead (shown as a warning).
     public bool TooFast { get; private set; }
+    /// The brake warning blinks twice a second, starting with the bright half. Not faster: quick red flashes can harm some people.
+    public bool Blink => Mathf.Repeat(Time.time - fastSince, .5f) < .3f;
+    float fastSince;
     public bool HelpOn { get => help; set { help = value; PlayerPrefs.SetInt("help", value ? 1 : 0); } }
     bool help; int brakeLevel;
     /// Slows the car when it is too fast for the bend ahead: 0 = off, 1 = light (later and softer, the player still has to brake), 2 = full.
@@ -19,13 +22,19 @@ public class PlayerCar : MonoBehaviour
     public bool Braked => Time.time < brakedUntil;
     float brakedUntil, settling; const float SettleTime = 1.5f; // after being put back, tilt steering comes in over this time
     public CarSim Sim => view.sim;
+    /// The driver's view instead of the one from behind. Remembered; only for vehicles that have one.
+    public bool Inside { get => seat && view.inside; set { seat = value; PlayerPrefs.SetInt("inside", value ? 1 : 0); } }
+    bool seat; CarView seated;
+    /// Metres driven by the player with this vehicle, all races together.
+    public float Driven { get; private set; }
     public readonly Driver pilot = new Driver { slip = 0 };
 
     public const int RockLayer = 8, TreeLayer = 9;
-    float yaw, steerIn, brakeIn, camY, shake, lean;
+    float yaw, steerIn, brakeIn, camY, shake, lean, look;
 
     void Awake()
     {
+        seat = PlayerPrefs.GetInt("inside", 0) == 1;
         help = PlayerPrefs.GetInt("help", 1) == 1; brakeLevel = Mathf.Clamp(PlayerPrefs.GetInt("brakeLevel", -1), -1, 2);
         // Small things far away cost time and are hardly visible.
         var far = new float[32]; far[RockLayer] = 220; far[TreeLayer] = 500;
@@ -33,13 +42,24 @@ public class PlayerCar : MonoBehaviour
     }
 
     /// The vehicle to race with.
-    public void Use(int i) { view = vehicles[i]; view.Tune(); Show(i); }
+    public void Use(int i) { Sit(null); view = vehicles[i]; view.Tune(); Show(i); Driven = PlayerPrefs.GetFloat("driven " + view.title, 0); }
     /// Shows a vehicle where the player's stands. In the menu this may be another one than in the paused race.
     void Show(int i)
     {
         vehicles[i].transform.SetPositionAndRotation(view.transform.position, view.transform.rotation);
         for (int k = 0; k < vehicles.Length; k++) if (vehicles[k].gameObject.activeSelf != (k == i)) vehicles[k].gameObject.SetActive(k == i);
     }
+
+    // Switches between the outside and the inside of a vehicle.
+    void Sit(CarView v)
+    {
+        if (seated == v) return;
+        if (seated) Set(seated, false); if (v) Set(v, true); seated = v; cam.nearClipPlane = v ? .2f : .3f;
+        static void Set(CarView c, bool on) { c.inside.SetActive(on); foreach (var r in c.notInside) r.enabled = !on; }
+    }
+
+    /// Call before saving the settings.
+    public void Keep() => PlayerPrefs.SetFloat("driven " + view.title, Driven);
 
     public void ToggleAuto() { Auto = !Auto; pilot.Forget(); }
 
@@ -110,7 +130,7 @@ public class PlayerCar : MonoBehaviour
     /// Behind the menu: the car stands to the right of the panel.
     public void MenuView(int vehicle)
     {
-        Show(vehicle); var v = vehicles[vehicle]; var t = v.transform; float far = v.eyeBack / 5.5f; var at = t.TransformPoint(-2.6f * far, 1.5f * far, -5.2f * far); at.y = Mathf.Max(at.y, Track.Height(-at.x, at.z) + .6f);
+        Sit(null); Show(vehicle); var v = vehicles[vehicle]; var t = v.transform; float far = v.eyeBack / 5.5f; var at = t.TransformPoint(-2.6f * far, 1.5f * far, -5.2f * far); at.y = Mathf.Max(at.y, Track.Height(-at.x, at.z) + .6f);
         cam.fieldOfView = 46; cam.transform.position = at; cam.transform.LookAt(t.TransformPoint(0, v.lookUp - .42f, 0)); cam.transform.Rotate(0, -19, 0, Space.World);
     }
 
@@ -119,7 +139,7 @@ public class PlayerCar : MonoBehaviour
     {
         var c = DriveInput.Read(); leanTo = 0;
         if (Auto && c.any) Auto = false;
-        TooFast = !Auto && Warn(Sim, TooFast);
+        bool fast = !Auto && Warn(Sim, TooFast); if (fast && !TooFast) fastSince = Time.time; TooFast = fast;
         if (Auto)
         {
             Sim.steady = false;
@@ -128,6 +148,7 @@ public class PlayerCar : MonoBehaviour
             if (pilot.Rescue(Sim, cars, dt)) Snap();
             return;
         }
+        Driven += Sim.Speed * dt;
         steerIn = c.tilt ? c.steer * DriveInput.AtSpeed(Sim.Speed) : Ramp(steerIn, c.steer, Sim.Speed, dt);
         Sim.steady = true;
         float ease = BrakeHelp(Sim, BrakeLevel); if (ease > .05f && ease > c.brake) brakedUntil = Time.time + .25f;
@@ -153,6 +174,15 @@ public class PlayerCar : MonoBehaviour
         // Rough ground shakes the view.
         float rough = s.dirt ? Mathf.Clamp01(s.Speed / 25) : 0; shake = Mathf.MoveTowards(shake, rough, 4 * dt);
         float t = Time.time * 13, up = (Mathf.PerlinNoise(t, 0) - .5f) * .16f * shake, across = (Mathf.PerlinNoise(0, t) - .5f) * .1f * shake;
+        Sit(Inside ? view : null);
+        if (seated)
+        {
+            // In the seat: the view moves with the car's body, and looks a little towards the bend.
+            var b = view.body; float turn = s.steer / CarSim.SteerLimit(Mathf.Abs(s.vx));
+            view.insideWheel.localRotation = Quaternion.Euler(0, 0, Mathf.Clamp(turn, -1, 1) * 100);
+            look = Mathf.Lerp(look, Mathf.Clamp(turn, -1, 1), 1 - Mathf.Exp(-5 * dt)); cam.fieldOfView = 60;
+            var eye = b.TransformPoint(view.eye + new Vector3(across, up, 0) * .25f); cam.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(b.TransformPoint(-look * .7f, view.eye.y - .23f, 9) - eye, b.up)); return;
+        }
         cam.transform.position = Track.ToUnity(x + cs * across, camY + up, z - sn * across);
         // With tilt the view leans and looks into the bend with the player's hands, + is left. The car itself hardly shows a turn from behind.
         lean = Mathf.Lerp(lean, leanTo * Mathf.InverseLerp(2, 12, s.Speed), 1 - Mathf.Exp(-7 * dt)); float side = lean * .6f;

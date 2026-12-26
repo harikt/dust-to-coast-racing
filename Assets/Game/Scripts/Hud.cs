@@ -27,9 +27,9 @@ public class Hud : MonoBehaviour
     readonly StringBuilder sb = new();
     readonly List<Action> refresh = new();
     readonly List<(Race.Entry entry, RectTransform at)> dots = new();
-    int count; float elapsed, nextText, nextMap, nextDrive;
+    int count; float elapsed, quickUntil, nextText, nextMap, nextDrive;
     Font font; Transform play, map;
-    Text place, speed, perf, big, list, auto, sound, message, health, brake, brakePad, brakeHalf, hint; Texture2D loud, quiet; RawImage speaker; GameObject buttonPads, tiltPads, tune, gear; bool tuning; RectTransform wheel; Image bar, strip; Outline speedEdge;
+    Text place, speed, perf, big, list, auto, sound, message, health, brake, brakePad, brakeHalf, hint; Texture2D loud, quiet; RawImage speaker; GameObject viewButton; GameObject buttonPads, tiltPads, tune, gear; bool tuning; RectTransform wheel; Image bar, strip, gasPad, gasHalf, bendLeft, bendRight; Outline speedEdge;
     RectTransform preview; RawImage photo, photoMap; Text title; GameObject menu, finish, credits, resume, leave; UnityEngine.InputSystem.InputAction backKey;
 
     void Awake()
@@ -41,18 +41,27 @@ public class Hud : MonoBehaviour
         var scaler = gameObject.AddComponent<CanvasScaler>(); scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; scaler.referenceResolution = new Vector2(1560, 720); scaler.matchWidthOrHeight = 1;
         gameObject.AddComponent<GraphicRaycaster>();
         play = Group("Play");
-        place = Label(play, new Rect(.02f, .87f, .26f, .11f), 42); speed = Label(play, new Rect(.35f, .87f, .3f, .11f), 42); speedEdge = speed.gameObject.AddComponent<Outline>(); speedEdge.effectDistance = new Vector2(2, -2); speedEdge.enabled = false;
-        perf = Label(play, new Rect(.02f, .8f, .26f, .07f), 24); big = Label(play, new Rect(.3f, .52f, .4f, .25f), 140);
+        place = Label(play, new Rect(.12f, .87f, .26f, .11f), 42); place.alignment = TextAnchor.MiddleLeft; speed = Label(play, new Rect(.35f, .87f, .3f, .11f), 42); speedEdge = speed.gameObject.AddComponent<Outline>(); speedEdge.effectDistance = new Vector2(2, -2); speedEdge.enabled = false;
+        perf = Label(play, new Rect(.12f, .8f, .26f, .07f), 24); perf.alignment = TextAnchor.MiddleLeft; big = Label(play, new Rect(.3f, .52f, .4f, .25f), 140);
         Button(play, new Rect(.7f, .88f, .09f, .1f), race.OpenMenu).text = "Menu"; Button(play, new Rect(.8f, .88f, .09f, .1f), race.ResetPlayer).text = "Reset";
         loud = Icon((x, y) => Speaker(x, y, true)); quiet = Icon((x, y) => Speaker(x, y, false));
-        speaker = IconButton(play, new Rect(.65f, .88f, .042f, .1f), "Speaker", () => { race.sound.Muted = !race.sound.Muted; nextText = 0; });
+        speaker = IconButton(play, new Rect(.06f, .88f, .042f, .1f), "Speaker", () => { race.sound.Muted = !race.sound.Muted; nextText = 0; });
+        // Between the view from behind and the driver's view.
+        var eye = IconButton(play, new Rect(.012f, .88f, .042f, .1f), "Camera", () => car.Inside = !car.Inside); eye.texture = Icon(Camera); viewButton = eye.transform.parent.gameObject;
         auto = Button(play, new Rect(.9f, .88f, .09f, .1f), car.ToggleAuto);
         buttonPads = Group("Buttons").gameObject; buttonPads.transform.SetParent(play, false); tiltPads = Group("Tilt").gameObject; tiltPads.transform.SetParent(play, false);
-        Pad(buttonPads, DriveInput.Left, "<"); Pad(buttonPads, DriveInput.Right, ">"); brakePad = Pad(buttonPads, DriveInput.Brake, "Brake"); Pad(buttonPads, DriveInput.Gas, "Gas");
+        Pad(buttonPads, DriveInput.Left, "<"); Pad(buttonPads, DriveInput.Right, ">"); brakePad = Pad(buttonPads, DriveInput.Brake, "Brake"); gasPad = Pad(buttonPads, DriveInput.Gas, "Gas").transform.parent.GetComponent<Image>();
         // With tilt each pedal is half the screen; the boxes only show which is which.
-        brakeHalf = Pad(tiltPads, new Rect(0, 0, .2f, .6f), "Brake"); Pad(tiltPads, new Rect(.8f, 0, .2f, .6f), "Gas"); MakeWheel();
+        brakeHalf = Pad(tiltPads, new Rect(0, 0, .2f, .6f), "Brake"); gasHalf = Pad(tiltPads, new Rect(.8f, 0, .2f, .6f), "Gas").transform.parent.GetComponent<Image>(); MakeWheel();
         hint = Label(play, new Rect(.2f, .4f, .6f, .1f), 32); hint.text = "Hold the phone straight, then turn it like a steering wheel\nLeft side: brake     Right side: gas"; hint.gameObject.AddComponent<Outline>().effectDistance = new Vector2(2, -2);
         message = Label(play, new Rect(.3f, .66f, .4f, .12f), 52);
+        // Which way the next bend goes, on that side of the road. From the seat this is hard to see.
+        bendLeft = Bend("Bend left", .32f, 1); bendRight = Bend("Bend right", .62f, -1);
+        Image Bend(string name, float x, int side)
+        {
+            var b = Box(play, new Rect(x, .555f, .06f, .11f), new Color(0, 0, 0, .5f)); b.name = name; b.raycastTarget = false; var i = new GameObject("Arrow").AddComponent<RawImage>(); i.texture = Icon(Arrow); i.raycastTarget = false;
+            Fit(i.rectTransform, b.transform, new Rect(.5f, .5f, 0, 0)); i.rectTransform.sizeDelta = new Vector2(68, 68); i.rectTransform.localScale = new Vector3(side, 1, 1); return b;
+        }
         brake = Label(play, new Rect(.35f, .56f, .3f, .1f), 60); brake.text = "BRAKE"; brake.color = Warn; brake.fontStyle = FontStyle.Bold; brake.gameObject.AddComponent<Outline>().effectDistance = new Vector2(2, -2);
         var back = Box(play, new Rect(.35f, .845f, .3f, .025f), Dark); back.raycastTarget = false;
         bar = Box(back.transform, new Rect(0, 0, 1, 1), Color.green); bar.raycastTarget = false;
@@ -215,6 +224,13 @@ public class Hud : MonoBehaviour
         if (!on) return Mathf.Min(3.5f - Mathf.Abs(Mathf.Abs(x - 26) - ay) * .7f, 15 - ay);
         float r = Mathf.Sqrt(x * x + y * y); return Mathf.Min(3.2f - Mathf.Min(Mathf.Abs(r - 19), Mathf.Abs(r - 36)), (x - ay) * .7f);
     }
+    // Points to the left.
+    static float Arrow(float x, float y) { float ay = Mathf.Abs(y); return Mathf.Max(Mathf.Min((x + 42 - ay) * .7f, 2 - x), Mathf.Min(11 - ay, Mathf.Min(x + 5, 40 - x))); }
+    static float Camera(float x, float y)
+    {
+        float ax = Mathf.Abs(x), r = Mathf.Sqrt(x * x + y * y), body = Mathf.Max(Mathf.Min(40 - ax, Mathf.Min(22 - y, y + 28)), Mathf.Min(16 - ax, Mathf.Min(32 - y, y))), glass = Mathf.Min(17 - r, r - 10);
+        return Mathf.Max(Mathf.Min(body, r - 17), Mathf.Max(glass - 0, 6 - r));
+    }
     RawImage IconButton(Transform parent, Rect r, string name, UnityAction click)
     {
         var b = Box(parent, r, Dark); b.gameObject.AddComponent<Button>().onClick.AddListener(click); var i = new GameObject(name).AddComponent<RawImage>(); i.raycastTarget = false;
@@ -313,7 +329,7 @@ public class Hud : MonoBehaviour
         Application.Quit();
     }
 
-    void OnDestroy() => backKey?.Dispose();
+    void OnDestroy() { backKey?.Dispose(); UnityEngine.Rendering.OnDemandRendering.renderFrameInterval = 1; }
 
     /// The phone's Back button (Escape on a keyboard): from a race to the menu, which pauses it; in the menu it asks whether to exit.
     void Back()
@@ -329,11 +345,14 @@ public class Hud : MonoBehaviour
     void LateUpdate()
     {
         float dt = Time.unscaledDeltaTime; ShowCircuit();
+        // The menu stands still: draw it less often, so that the phone stays cooler. A touch brings back the full rate for a moment.
+        if (!race.MenuOpen || UnityEngine.InputSystem.Pointer.current is { press: { isPressed: true } } || UnityEngine.InputSystem.Keyboard.current is { anyKey: { isPressed: true } }) quickUntil = Time.unscaledTime + 1;
+        int every = Time.unscaledTime < quickUntil ? 1 : 3; if (UnityEngine.Rendering.OnDemandRendering.renderFrameInterval != every) UnityEngine.Rendering.OnDemandRendering.renderFrameInterval = every;
         if (Time.unscaledTime >= nextDrive && !race.MenuOpen && race.State == Race.Phase.Run)
         {
             // Once a second: what the player is doing and where. lat = metres from the middle of the road, + is left.
             nextDrive = Time.unscaledTime + 1; var c = car.Sim; var b = DriveInput.Read();
-            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "DRIVE t={0:F0} s={1:F0} lat={2:F1} kmh={3:F0} gas={4:F1} brake={5:F1} steer={6:F1} sand={7} hp={8:F0} turned={9:F1} set={10}/{11}/{12} aid={13}/{14}/{15}", race.Clock, c.loc.s, c.loc.lat, c.vx * 3.6f, b.gas, b.brake, b.steer, c.dirt ? 1 : 0, c.hp, DriveInput.Turned, DriveInput.Full, DriveInput.Middle, DriveInput.Fast, car.HelpOn ? 1 : 0, car.BrakeLevel, car.Braked ? 1 : 0);
+            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "DRIVE t={0:F0} s={1:F0} lat={2:F1} kmh={3:F0} gas={4:F1} brake={5:F1} steer={6:F1} sand={7} hp={8:F0} turned={9:F1} set={10}/{11}/{12} aid={13}/{14}/{15} inside={16}", race.Clock, c.loc.s, c.loc.lat, c.vx * 3.6f, b.gas, b.brake, b.steer, c.dirt ? 1 : 0, c.hp, DriveInput.Turned, DriveInput.Full, DriveInput.Middle, DriveInput.Fast, car.HelpOn ? 1 : 0, car.BrakeLevel, car.Braked ? 1 : 0, car.Inside ? 1 : 0);
         }
         if (count < frames.Length) frames[count++] = dt;
         elapsed += dt;
@@ -341,15 +360,19 @@ public class Hud : MonoBehaviour
         Show(menu, race.MenuOpen); Show(preview.gameObject, race.MenuOpen); Show(strip.gameObject, race.MenuOpen); if (race.MenuOpen) CropPhoto(); Show(play.gameObject, !race.MenuOpen); Show(resume, race.CanResume);
         bool counting = race.State == Race.Phase.Count, over = race.State == Race.Phase.Finished;
         big.text = counting ? race.Countdown > 3 ? "Ready" : Mathf.CeilToInt(race.Countdown).ToString() : race.Clock < 1 ? "GO" : "";
-        bool tilt = DriveInput.Tilting; if (!race.MenuOpen) tuning = false; Show(gear, tilt && race.MenuOpen); Show(tune, tilt && race.MenuOpen && tuning); Show(buttonPads, !tilt); Show(tiltPads, tilt); Show(hint.gameObject, tilt && counting);
+        bool tilt = DriveInput.Tilting; if (!race.MenuOpen) tuning = false; Show(gear, tilt && race.MenuOpen); Show(tune, tilt && race.MenuOpen && tuning); Show(buttonPads, !tilt); Show(tiltPads, tilt); bool seat = car.Inside; Show(viewButton, car.view.inside); Show(hint.gameObject, tilt && counting && PlayerPrefs.GetInt("tiltRaces", 0) <= 3); // only in the first races
+        Show(speed.gameObject, !seat); Show(wheel.parent.gameObject, !seat); // the car has its own instruments and wheel
         if (tilt && !race.MenuOpen) wheel.anchorMin = wheel.anchorMax = new Vector2(.5f - .5f * (counting || car.Auto ? 0 : DriveInput.Read().steer), .5f);
         // The brake box lights up while the game brakes for the player.
-        var light = !race.MenuOpen && race.State == Race.Phase.Run && car.Braked ? new Color(.85f, .3f, .1f, .75f) : new Color(0, 0, 0, .3f); brakePad.transform.parent.GetComponent<Image>().color = brakeHalf.transform.parent.GetComponent<Image>().color = light;
+        var light = !race.MenuOpen && race.State == Race.Phase.Run && car.Braked ? new Color(.85f, .3f, .1f, .75f) : new Color(0, 0, 0, seat ? .12f : .3f); gasPad.color = gasHalf.color = new Color(0, 0, 0, seat ? .12f : .3f); brakePad.transform.parent.GetComponent<Image>().color = brakeHalf.transform.parent.GetComponent<Image>().color = light;
         brakePad.text = brakeHalf.text = race.State == Race.Phase.Run && !race.Me.Down && car.Sim.WillReverse ? "Reverse" : "Brake";
         string back = race.ReturnText; message.text = over ? "" : back != "" ? back : race.Message; Show(finish, over);
         // Too fast for the bend ahead: say so, and turn the speed red until it is safe.
         bool fast = car.TooFast && race.State == Race.Phase.Run && !race.Me.Down;
-        Show(brake.gameObject, fast); speed.color = fast ? Warn : Color.white; speedEdge.enabled = fast;
+        // The arrow comes about 3 seconds before the bend, and changes to the next one shortly before the end of a bend.
+        float v = car.Sim.vx, from = car.Sim.loc.s + Mathf.Max(v, 0) * .4f; int bend = seat && race.State == Race.Phase.Run && !race.Me.Down ? Track.BendAhead(from, fast ? 220 : Mathf.Max(45, v * 2.6f)) : 0;
+        Show(bendLeft.gameObject, bend > 0); Show(bendRight.gameObject, bend < 0);
+        Show(brake.gameObject, fast && !seat); speed.color = fast ? Warn : Color.white; speedEdge.enabled = fast;
         if (!race.MenuOpen && Time.unscaledTime >= nextMap)
         {
             nextMap = Time.unscaledTime + .1f; if (dots.Count == 0) MakeDots();

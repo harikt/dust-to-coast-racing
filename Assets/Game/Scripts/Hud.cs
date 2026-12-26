@@ -55,7 +55,7 @@ public class Hud : MonoBehaviour
         brakeHalf = Pad(tiltPads, new Rect(0, 0, .2f, .6f), "Brake"); gasHalf = Pad(tiltPads, new Rect(.8f, 0, .2f, .6f), "Gas").transform.parent.GetComponent<Image>(); MakeWheel();
         hint = Label(play, new Rect(.2f, .4f, .6f, .1f), 32); hint.text = "Hold the phone straight, then turn it like a steering wheel\nLeft side: brake     Right side: gas"; hint.gameObject.AddComponent<Outline>().effectDistance = new Vector2(2, -2);
         message = Label(play, new Rect(.3f, .66f, .4f, .12f), 52);
-        // Which way the next bend goes, on that side of the road. From the seat this is hard to see.
+        // Which way the next bend goes, on that side of the road. Far bends are hard to see on a phone.
         bendLeft = Bend("Bend left", .32f, 1); bendRight = Bend("Bend right", .62f, -1);
         Image Bend(string name, float x, int side)
         {
@@ -370,7 +370,7 @@ public class Hud : MonoBehaviour
         // Too fast for the bend ahead: say so, and turn the speed red until it is safe.
         bool fast = car.TooFast && race.State == Race.Phase.Run && !race.Me.Down;
         // The arrow comes about 3 seconds before the bend, and changes to the next one shortly before the end of a bend.
-        float v = car.Sim.vx, from = car.Sim.loc.s + Mathf.Max(v, 0) * .4f; int bend = seat && race.State == Race.Phase.Run && !race.Me.Down ? Track.BendAhead(from, fast ? 220 : Mathf.Max(45, v * 2.6f)) : 0;
+        float v = car.Sim.vx, from = car.Sim.loc.s + Mathf.Max(v, 0) * .4f; int bend = race.State == Race.Phase.Run && !race.Me.Down ? Track.BendAhead(from, fast ? 220 : Mathf.Max(45, v * 2.6f)) : 0;
         Show(bendLeft.gameObject, bend > 0); Show(bendRight.gameObject, bend < 0);
         Show(brake.gameObject, fast && !seat); speed.color = fast ? Warn : Color.white; speedEdge.enabled = fast;
         if (!race.MenuOpen && Time.unscaledTime >= nextMap)

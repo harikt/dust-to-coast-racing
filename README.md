@@ -2,11 +2,14 @@
 A car racing game for Android, made with Unity: two circuits (2.5 km through the desert and along the sea, 3.6 km through a green valley), 5 rivals, 3 difficulty levels, car damage and touch controls.
 It holds 30 fps on a Samsung Galaxy M21.
 
-![Racing side by side with a rival](docs/race.png)
+![Racing side by side with a rival in the green valley](docs/race.png)
 
 | | |
 |---|---|
-| ![Desert road at sunset](docs/road.png) | ![The menu](docs/menu.png) |
+| ![The Coast: a desert road by the sea](Assets/Game/Art/track_0.jpg) | ![The Pass: a green valley and river](Assets/Game/Art/track_1.jpg) |
+| The Coast, 2.5 km | The Pass, 3.6 km |
+
+![The menu, with a picture of the chosen track](docs/menu.png)
 
 ## Build
 1. Install Unity 6000.7.1f1 with Android Build Support, SDK & NDK Tools and OpenJDK.

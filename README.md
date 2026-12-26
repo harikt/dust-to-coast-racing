@@ -1,5 +1,5 @@
 # Dust to Coast Racing
-A car racing game for Android, made with Unity: a 2.5 km circuit through the desert and along the sea, 5 rivals, 3 difficulty levels, car damage and touch controls.
+A car racing game for Android, made with Unity: two circuits (2.5 km through the desert and along the sea, 3.6 km through a green valley), 5 rivals, 3 difficulty levels, car damage and touch controls.
 It holds 30 fps on a Samsung Galaxy M21.
 
 ![Racing side by side with a rival](docs/race.png)
@@ -32,7 +32,7 @@ Improvements are welcome.
 - **Please test on a phone.** The game has to stay near 30 fps on a Galaxy M21.
 - **New pictures, models or sounds** need a licence that allows sharing. Add them to the credits below and to `Assets/Game/CREDITS.txt`.
 
-Ideas: a second track, choosing between tracks, better sounds.
+Ideas: more cars to drive, better sounds.
 
 By sending a change, you agree that it is shared under the MIT licence.
 

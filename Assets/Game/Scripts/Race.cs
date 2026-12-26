@@ -44,6 +44,8 @@ public class Race : MonoBehaviour
     public int RaceLaps { get; private set; } = 3;
     public DamageMode RaceDamage { get; private set; }
     int raceLevel = 1;
+    /// The menu has choices that only the next race will use.
+    public bool Changed => CanResume && (Circuit != Track.Current || player.vehicles[Vehicle] != player.view || Level != raceLevel || Laps != RaceLaps || Damage != RaceDamage);
     public bool MenuOpen { get; private set; }
     public bool CanResume { get; private set; }
     public Phase State { get; private set; }
@@ -79,7 +81,7 @@ public class Race : MonoBehaviour
 
     /// Opening the menu pauses the race.
     public void OpenMenu() { CanResume = State != Phase.Finished; MenuOpen = true; sound.Silence(); player.MenuView(Vehicle); PlayerPrefs.Save(); }
-    public void CloseMenu() { MenuOpen = false; player.Return(); }
+    public void CloseMenu() { MenuOpen = false; player.Return(); DriveInput.Centre(); }
     /// Start a race with the menu's choices, the player driving.
     public void Begin() { player.Auto = false; Restart(); }
 
@@ -232,11 +234,12 @@ public class Race : MonoBehaviour
 
     void Update()
     {
+        DriveInput.Hold(!MenuOpen);
         if (MenuOpen) return;
         float dt = Mathf.Min(Time.deltaTime, .05f);
         if (State == Phase.Count)
         {
-            Countdown -= dt;
+            Countdown -= dt; DriveInput.Centre(dt);
             if (Countdown <= 0) State = Phase.Run;
         }
         else

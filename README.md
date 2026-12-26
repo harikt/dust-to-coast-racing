@@ -28,7 +28,7 @@ Short commands for macOS (they need `pnpm`, and the project must be closed in Un
 `Tools/make_sounds.py` remakes the sounds (needs numpy, scipy and ffmpeg). `Tools/make_signs.py` draws the road signs.
 
 ## Controls
-Touch buttons, arrow keys or WASD, or a gamepad. Holding the brake after the car has stopped reverses.
+Touch buttons, tilt steering (left half of the screen brakes, right half is the gas), arrow keys or WASD, or a gamepad. Holding the brake after the car has stopped reverses.
 
 ## How to help
 Improvements are welcome.

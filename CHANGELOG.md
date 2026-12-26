@@ -1,6 +1,12 @@
 # Changes
 Release notes, newest first.
 
+## 1.4.0 (not released yet)
+A second vehicle: the Dune Ranger, an off-roader.
+Tilt steering: turn the phone like a steering wheel. The left side of the screen is the brake, the right side the gas.
+Braking help: the game can brake before a bend, a little or fully. The brake lights up when it does.
+A sound button on the race screen.
+
 ## 1.3.0 (2026-12-26)
 A second track: The Pass, 3.6 km through a green valley with woods and a river.
 Choose your track in the start menu, with a picture and a map of each one.

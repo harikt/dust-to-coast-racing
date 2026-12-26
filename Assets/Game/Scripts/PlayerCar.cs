@@ -11,16 +11,22 @@ public class PlayerCar : MonoBehaviour
     /// True while the car is too fast for the bend ahead (shown as a warning).
     public bool TooFast { get; private set; }
     public bool HelpOn { get => help; set { help = value; PlayerPrefs.SetInt("help", value ? 1 : 0); } }
-    bool help;
+    bool help; int brakeLevel;
+    /// Slows the car when it is too fast for the bend ahead: 0 = off, 1 = light (later and softer, the player still has to brake), 2 = full.
+    /// Until the player picks one it is light with tilt and off with buttons. Setting -1 goes back to that.
+    public int BrakeLevel { get => brakeLevel >= 0 ? brakeLevel : DriveInput.Tilting ? 1 : 0; set => PlayerPrefs.SetInt("brakeLevel", brakeLevel = Mathf.Clamp(value, -1, 2)); }
+    /// True while braking help brakes harder than the player.
+    public bool Braked => Time.time < brakedUntil;
+    float brakedUntil, settling; const float SettleTime = 1.5f; // after being put back, tilt steering comes in over this time
     public CarSim Sim => view.sim;
     public readonly Driver pilot = new Driver { slip = 0 };
 
     public const int RockLayer = 8, TreeLayer = 9;
-    float yaw, steerIn, brakeIn, camY, shake;
+    float yaw, steerIn, brakeIn, camY, shake, lean;
 
     void Awake()
     {
-        help = PlayerPrefs.GetInt("help", 1) == 1;
+        help = PlayerPrefs.GetInt("help", 1) == 1; brakeLevel = Mathf.Clamp(PlayerPrefs.GetInt("brakeLevel", -1), -1, 2);
         // Small things far away cost time and are hardly visible.
         var far = new float[32]; far[RockLayer] = 220; far[TreeLayer] = 500;
         cam.layerCullDistances = far;
@@ -40,7 +46,7 @@ public class PlayerCar : MonoBehaviour
     /// Call after the car has been moved to a new place.
     public void Snap()
     {
-        yaw = Sim.h; steerIn = brakeIn = 0; pilot.Forget(); view.Settle();
+        yaw = Sim.h; steerIn = brakeIn = lean = brakedUntil = 0; settling = SettleTime; pilot.Forget(); view.Settle();
         camY = view.transform.position.y + view.eyeUp; Follow(0);
     }
 
@@ -71,19 +77,33 @@ public class PlayerCar : MonoBehaviour
 
     /// Steering help: when the car is about to leave the middle of the road, blends in just enough
     /// steering to follow the road. It never works against a player already steering back harder.
-    public static float Help(CarSim s, float steerIn)
+    /// early, 0 to 1: starts sooner and builds up more slowly (tilt, with the phone held nearly straight).
+    public static float Help(CarSim s, float steerIn, float early = 0)
     {
-        const float Ahead = .75f, Free = 3.4f; // seconds looked ahead, metres from the centre line left alone
+        float Ahead = .75f + .4f * early, Free = 3.4f - .8f * early; // seconds looked ahead, metres from the centre line left alone
         if (s.vx < 5) return steerIn;
         float sn = Mathf.Sin(s.h), cs = Mathf.Cos(s.h);
         float soon = Track.Locate(s.x + (sn * s.vx + cs * s.vy) * Ahead, s.z + (cs * s.vx - sn * s.vy) * Ahead).lat;
-        float weight = Mathf.Clamp01((Mathf.Abs(soon) - Free) / 2.4f) * .8f;
+        float weight = Mathf.Clamp01((Mathf.Abs(soon) - Free) / (2.4f + 1.2f * early)) * .8f;
         if (weight <= 0) return steerIn;
         int q = Track.Mod(Mathf.RoundToInt((s.loc.s + 7 + s.vx * .42f) / Track.Ds)); float lat = Mathf.Clamp(s.loc.lat, -Free, Free);
         float tx = Track.X[q] + Track.TZ[q] * lat - s.x, tz = Track.Z[q] - Track.TX[q] * lat - s.z, a = Mathf.Atan2(tx, tz) - s.h;
         float angle = Mathf.Atan(2 * CarSim.L * Mathf.Sin(a) / Mathf.Sqrt(tx * tx + tz * tz)), want = Mathf.Clamp(angle / CarSim.SteerLimit(s.vx), -1, 1), mix = Mathf.Lerp(steerIn, want, weight);
         return soon > 0 ? Mathf.Min(steerIn, mix) : Mathf.Max(steerIn, mix); // +1 steers left, towards +lat
     }
+
+    /// With tilt, help may take the player's steering away but not turn it round: that feels like the car doing the
+    /// opposite. Only with the phone held nearly straight does it steer by itself.
+    public static float Gentle(float steerIn, float helped)
+    {
+        float most = 1 - Mathf.Clamp01(Mathf.Abs(steerIn) / .3f);
+        return steerIn > 0 ? Mathf.Max(helped, -most) : Mathf.Min(helped, most);
+    }
+
+    /// Braking help: 0 = none, up to .7 of the brake (light .4). Below 0 to -1 it is only near the limit, where the gas is eased.
+    public static float BrakeHelp(CarSim s, int level) => level == 0 || s.vx < 12 || s.dirt ? -1 :
+        level == 1 ? Mathf.Clamp((s.vx - 3 - Driver.SafeSpeed(s.loc.s + s.vx * .1f, 10.8f, 8, true)) / 5, -1, .4f) :
+        Mathf.Clamp((s.vx - Driver.SafeSpeed(s.loc.s + s.vx * .25f, 10.3f, 6.5f, true)) / 4, -1, .7f);
 
     static bool Warn(CarSim s, bool was) => s.vx > 12 && s.vx > Driver.SafeSpeed(s.loc.s + s.vx * .5f, 10.8f, 8, true) + (was ? 0 : 1.5f);
 
@@ -94,9 +114,10 @@ public class PlayerCar : MonoBehaviour
         cam.fieldOfView = 46; cam.transform.position = at; cam.transform.LookAt(t.TransformPoint(0, v.lookUp - .42f, 0)); cam.transform.Rotate(0, -19, 0, Space.World);
     }
 
+    float leanTo;
     public void Drive(float dt, List<CarSim> cars)
     {
-        var c = DriveInput.Read();
+        var c = DriveInput.Read(); leanTo = 0;
         if (Auto && c.any) Auto = false;
         TooFast = !Auto && Warn(Sim, TooFast);
         if (Auto)
@@ -107,11 +128,16 @@ public class PlayerCar : MonoBehaviour
             if (pilot.Rescue(Sim, cars, dt)) Snap();
             return;
         }
-        steerIn = Ramp(steerIn, c.steer, Sim.Speed, dt);
+        steerIn = c.tilt ? c.steer * DriveInput.AtSpeed(Sim.Speed) : Ramp(steerIn, c.steer, Sim.Speed, dt);
         Sim.steady = true;
-        brakeIn = Brake(Sim, brakeIn, c.brake, dt);
+        float ease = BrakeHelp(Sim, BrakeLevel); if (ease > .05f && ease > c.brake) brakedUntil = Time.time + .25f;
+        // The phone is often still turned when the car is put back; without this it would leave the road again at once.
+        settling = Mathf.Max(0, settling - dt); if (c.tilt) steerIn *= 1 - settling / SettleTime;
+        brakeIn = Brake(Sim, brakeIn, Mathf.Max(c.brake, ease), dt);
+        float steer = help ? Help(Sim, steerIn, c.tilt ? 1 - Mathf.Clamp01(Mathf.Abs(steerIn) / .3f) : 0) : steerIn; if (help && c.tilt) steer = Gentle(steerIn, steer);
+        leanTo = c.tilt ? steerIn : 0;
         // The brake wins when a thumb rests on both pedals.
-        Sim.Step(dt, help ? Help(Sim, steerIn) : steerIn, c.brake > .1f ? 0 : c.gas, brakeIn);
+        Sim.Step(dt, steer, c.brake > .1f ? 0 : c.gas * Mathf.Clamp01(-ease * 2), brakeIn);
     }
 
     /// Back from the menu to the vehicle in the race.
@@ -128,7 +154,9 @@ public class PlayerCar : MonoBehaviour
         float rough = s.dirt ? Mathf.Clamp01(s.Speed / 25) : 0; shake = Mathf.MoveTowards(shake, rough, 4 * dt);
         float t = Time.time * 13, up = (Mathf.PerlinNoise(t, 0) - .5f) * .16f * shake, across = (Mathf.PerlinNoise(0, t) - .5f) * .1f * shake;
         cam.transform.position = Track.ToUnity(x + cs * across, camY + up, z - sn * across);
-        cam.transform.LookAt(Track.ToUnity(s.x + sn * 4, y + view.lookUp + up * .4f, s.z + cs * 4));
+        // With tilt the view leans and looks into the bend with the player's hands, + is left. The car itself hardly shows a turn from behind.
+        lean = Mathf.Lerp(lean, leanTo * Mathf.InverseLerp(2, 12, s.Speed), 1 - Mathf.Exp(-7 * dt)); float side = lean * .6f;
+        cam.transform.LookAt(Track.ToUnity(s.x + sn * 4 + cs * side, y + view.lookUp + up * .4f, s.z + cs * 4 - sn * side)); if (lean != 0) cam.transform.Rotate(0, 0, lean * 6);
         cam.fieldOfView = 46 + k * 15;
     }
 }

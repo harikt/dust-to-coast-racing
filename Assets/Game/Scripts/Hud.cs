@@ -29,7 +29,7 @@ public class Hud : MonoBehaviour
     readonly List<(Race.Entry entry, RectTransform at)> dots = new();
     int count; float elapsed, nextText, nextMap, nextDrive;
     Font font; Transform play, map;
-    Text place, speed, perf, big, list, auto, sound, message, health, brake, brakePad; Image bar, strip; Outline speedEdge;
+    Text place, speed, perf, big, list, auto, sound, message, health, brake, brakePad, brakeHalf, hint; Texture2D loud, quiet; RawImage speaker; GameObject buttonPads, tiltPads, tune, gear; bool tuning; RectTransform wheel; Image bar, strip; Outline speedEdge;
     RectTransform preview; RawImage photo, photoMap; Text title; GameObject menu, finish, credits, resume, leave; UnityEngine.InputSystem.InputAction backKey;
 
     void Awake()
@@ -44,8 +44,14 @@ public class Hud : MonoBehaviour
         place = Label(play, new Rect(.02f, .87f, .26f, .11f), 42); speed = Label(play, new Rect(.35f, .87f, .3f, .11f), 42); speedEdge = speed.gameObject.AddComponent<Outline>(); speedEdge.effectDistance = new Vector2(2, -2); speedEdge.enabled = false;
         perf = Label(play, new Rect(.02f, .8f, .26f, .07f), 24); big = Label(play, new Rect(.3f, .52f, .4f, .25f), 140);
         Button(play, new Rect(.7f, .88f, .09f, .1f), race.OpenMenu).text = "Menu"; Button(play, new Rect(.8f, .88f, .09f, .1f), race.ResetPlayer).text = "Reset";
+        loud = Icon((x, y) => Speaker(x, y, true)); quiet = Icon((x, y) => Speaker(x, y, false));
+        speaker = IconButton(play, new Rect(.65f, .88f, .042f, .1f), "Speaker", () => { race.sound.Muted = !race.sound.Muted; nextText = 0; });
         auto = Button(play, new Rect(.9f, .88f, .09f, .1f), car.ToggleAuto);
-        Pad(DriveInput.Left, "<"); Pad(DriveInput.Right, ">"); brakePad = Pad(DriveInput.Brake, "Brake"); Pad(DriveInput.Gas, "Gas");
+        buttonPads = Group("Buttons").gameObject; buttonPads.transform.SetParent(play, false); tiltPads = Group("Tilt").gameObject; tiltPads.transform.SetParent(play, false);
+        Pad(buttonPads, DriveInput.Left, "<"); Pad(buttonPads, DriveInput.Right, ">"); brakePad = Pad(buttonPads, DriveInput.Brake, "Brake"); Pad(buttonPads, DriveInput.Gas, "Gas");
+        // With tilt each pedal is half the screen; the boxes only show which is which.
+        brakeHalf = Pad(tiltPads, new Rect(0, 0, .2f, .6f), "Brake"); Pad(tiltPads, new Rect(.8f, 0, .2f, .6f), "Gas"); MakeWheel();
+        hint = Label(play, new Rect(.2f, .4f, .6f, .1f), 32); hint.text = "Hold the phone straight, then turn it like a steering wheel\nLeft side: brake     Right side: gas"; hint.gameObject.AddComponent<Outline>().effectDistance = new Vector2(2, -2);
         message = Label(play, new Rect(.3f, .66f, .4f, .12f), 52);
         brake = Label(play, new Rect(.35f, .56f, .3f, .1f), 60); brake.text = "BRAKE"; brake.color = Warn; brake.fontStyle = FontStyle.Bold; brake.gameObject.AddComponent<Outline>().effectDistance = new Vector2(2, -2);
         var back = Box(play, new Rect(.35f, .845f, .3f, .025f), Dark); back.raycastTarget = false;
@@ -65,11 +71,19 @@ public class Hud : MonoBehaviour
         // An action, because asking for the key once a frame misses a quick press.
         backKey = new UnityEngine.InputSystem.InputAction("Back", binding: "<Keyboard>/escape"); backKey.performed += _ => Back(); backKey.Enable();
 
-        Text Pad(Rect r, string text)
+        Text Pad(GameObject on, Rect r, string text)
         {
-            var b = Box(play, new Rect(r.x + .01f, .04f, r.width - .02f, .26f), new Color(0, 0, 0, .3f)); b.raycastTarget = false;
+            var b = Box(on.transform, new Rect(r.x + .01f, .04f, r.width - .02f, .26f), new Color(0, 0, 0, .3f)); b.raycastTarget = false;
             var t = Label(b.transform, new Rect(0, 0, 1, 1), 34); t.text = text; return t;
         }
+    }
+
+    // How far the player steers with tilt. On its own canvas, like the map, because it moves all the time.
+    void MakeWheel()
+    {
+        var g = new GameObject("Steering", typeof(RectTransform), typeof(Canvas)); Fit((RectTransform)g.transform, tiltPads.transform, new Rect(.38f, .05f, .24f, .022f));
+        Box(g.transform, new Rect(0, 0, 1, 1), Dark).raycastTarget = false; Box(g.transform, new Rect(.497f, -.4f, .006f, 1.8f), new Color(1, 1, 1, .5f)).raycastTarget = false;
+        var k = Box(g.transform, new Rect(.5f, .5f, 0, 0), Color.white); k.raycastTarget = false; wheel = k.rectTransform; wheel.sizeDelta = new Vector2(12, 26);
     }
 
     // The map and the lettering over the start line belong to one circuit.
@@ -165,28 +179,78 @@ public class Hud : MonoBehaviour
         if (photo.uvRect != uv) photo.uvRect = uv;
     }
 
+    // Tilt settings, beside the menu while tilt is picked. A gear opens and closes them.
+    void MakeTune()
+    {
+        tune = Box(transform, new Rect(.62f, .125f, .365f, .495f), new Color(0, 0, 0, .82f)).gameObject; var m = tune.transform;
+        var head = Label(m, new Rect(.04f, .8f, .5f, .18f), 28); head.alignment = TextAnchor.MiddleLeft; head.text = "Tilt settings";
+        Button(m, new Rect(.52f, .81f, .28f, .16f), () => { DriveInput.Normal(); Refresh(); }).text = "Normal";
+        Line(.55f, "Turn for full steering", 2, () => DriveInput.Full, v => DriveInput.Full = v, "°");
+        Line(.3f, "Calm in the middle", 1, () => DriveInput.Middle, v => DriveInput.Middle = v, "");
+        Line(.05f, "Calm at high speed", 1, () => DriveInput.Fast, v => DriveInput.Fast = v, "");
+        var icon = IconButton(transform, new Rect(.93f, .525f, .042f, .085f), "Tilt gear", () => tuning = !tuning); icon.texture = Icon(Gear); gear = icon.transform.parent.gameObject;
+        void Line(float y, string name, int step, Func<int> get, Action<int> set, string unit)
+        {
+            var t = Label(m, new Rect(.04f, y, .46f, .2f), 24); t.alignment = TextAnchor.MiddleLeft; t.text = name;
+            Knob(.52f, "-", -step); Knob(.82f, "+", step); var now = Label(m, new Rect(.66f, y, .16f, .2f), 30); refresh.Add(() => now.text = get() + unit);
+            void Knob(float x, string sign, int by) { var b = Button(m, new Rect(x, y, .14f, .2f), () => { set(get() + by); Refresh(); }); b.text = sign; b.fontSize = 36; b.transform.parent.GetComponent<Image>().color = new Color(1, 1, 1, .2f); }
+        }
+    }
+
+    // White icons, drawn here because fonts differ from phone to phone. ink: how far a point is inside the drawing, in pixels from the middle.
+    static Texture2D Icon(Func<float, float, float> ink)
+    {
+        const int Size = 96; var t = new Texture2D(Size, Size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp }; var c = new Color32[Size * Size];
+        for (int y = 0; y < Size; y++) for (int x = 0; x < Size; x++) c[y * Size + x] = new Color32(255, 255, 255, (byte)(255 * Mathf.Clamp01(.5f + ink(x - (Size - 1) / 2f, y - (Size - 1) / 2f))));
+        t.SetPixels32(c); t.Apply(true, true); return t;
+    }
+    static float Gear(float x, float y)
+    {
+        float r = Mathf.Sqrt(x * x + y * y), tooth = Mathf.Clamp01(.5f + 2.2f * Mathf.Cos(8 * Mathf.Atan2(y, x)));
+        return Mathf.Min(Mathf.Lerp(33, 45, tooth) - r, r - 14);
+    }
+    static float Speaker(float x, float y, bool on)
+    {
+        float ay = Mathf.Abs(y), box = Mathf.Min(x + 42, Mathf.Min(2 - x, Mathf.Max(12, 12 + (x + 24) * .85f) - ay)); if (x < 6 && box > -1) return box;
+        if (!on) return Mathf.Min(3.5f - Mathf.Abs(Mathf.Abs(x - 26) - ay) * .7f, 15 - ay);
+        float r = Mathf.Sqrt(x * x + y * y); return Mathf.Min(3.2f - Mathf.Min(Mathf.Abs(r - 19), Mathf.Abs(r - 36)), (x - ay) * .7f);
+    }
+    RawImage IconButton(Transform parent, Rect r, string name, UnityAction click)
+    {
+        var b = Box(parent, r, Dark); b.gameObject.AddComponent<Button>().onClick.AddListener(click); var i = new GameObject(name).AddComponent<RawImage>(); i.raycastTarget = false;
+        Fit(i.rectTransform, b.transform, new Rect(.5f, .5f, 0, 0)); i.rectTransform.sizeDelta = new Vector2(44, 44); return i;
+    }
+
     void MakeMenu()
     {
+        MakeTune();
         MakePreview();
         strip = Box(transform, new Rect(.62f, .03f, .365f, .075f), new Color(0, 0, 0, .7f)); strip.raycastTarget = false;
         var about = Label(strip.transform, new Rect(.03f, 0, .94f, 1), 22); about.supportRichText = true; refresh.Add(() => { var v = car.vehicles[race.Vehicle]; about.text = $"<b>{v.title}</b>   {v.about}"; });
         menu = Box(transform, new Rect(.02f, .03f, .58f, .94f), new Color(0, 0, 0, .82f)).gameObject; var m = menu.transform;
-        const float High = .077f; Label(m, new Rect(.04f, .885f, .92f, .11f), 44).text = "Dust to Coast Racing";
-        Row(.80f, "Track", Enumerable.Range(0, Track.Count).Select(Track.Name).ToArray(), () => race.Circuit, v => race.Circuit = v);
-        Row(.7135f, "Vehicle", car.vehicles.Select(v => v.title).ToArray(), () => race.Vehicle, v => race.Vehicle = v);
-        Row(.627f, "Rivals", Race.LevelNames, () => race.Level, v => race.Level = v);
-        Row(.5405f, "Laps", new[] { "1", "3", "5" }, () => race.Laps / 2, v => race.Laps = v * 2 + 1);
-        Row(.454f, "Damage", new[] { "Off", "Respawn", "Knockout" }, () => (int)race.Damage, v => race.Damage = (Race.DamageMode)v);
-        Row(.3675f, "Steering help", new[] { "Off", "On" }, () => car.HelpOn ? 1 : 0, v => car.HelpOn = v == 1);
-        Name(.281f, "Number plate"); Field(new Rect(.32f, .281f, .3f, High), 8, race.PlayerPlate, s => { race.PlayerPlate = CarMarks.CleanPlate(s); return race.PlayerPlate; });
-        var n = Label(m, new Rect(.63f, .281f, .2f, High), 24); n.text = "Race no."; Field(new Rect(.83f, .281f, .13f, High), 2, race.PlayerNumber, s => { race.PlayerNumber = CarMarks.CleanNumber(s); return race.PlayerNumber; });
-        var go = Button(m, new Rect(.04f, .13f, .6f, .135f), race.Begin); go.text = "Start race"; go.fontSize = 36; go.transform.parent.GetComponent<Image>().color = Go;
-        resume = Button(m, new Rect(.66f, .13f, .3f, .135f), race.CloseMenu).transform.parent.gameObject; resume.GetComponentInChildren<Text>().text = "Resume";
+        const float High = .072f; static float Y(int row) => .825f - row * .0804f; Label(m, new Rect(.04f, .9f, .92f, .1f), 42).text = "Dust to Coast Racing";
+        Row(Y(0), "Track", Enumerable.Range(0, Track.Count).Select(Track.Name).ToArray(), () => race.Circuit, v => race.Circuit = v);
+        Row(Y(1), "Vehicle", car.vehicles.Select(v => v.title).ToArray(), () => race.Vehicle, v => race.Vehicle = v);
+        Row(Y(2), "Rivals", Race.LevelNames, () => race.Level, v => race.Level = v);
+        Row(Y(3), "Laps", new[] { "1", "3", "5" }, () => race.Laps / 2, v => race.Laps = v * 2 + 1);
+        Row(Y(4), "Damage", new[] { "Off", "Respawn", "Knockout" }, () => (int)race.Damage, v => race.Damage = (Race.DamageMode)v);
+        Row(Y(5), "Steering", DriveInput.SteeringNames, () => DriveInput.Steering, v => DriveInput.Steering = v);
+        Name(Y(6), "Driving help"); // two switches; each press goes to the next choice
+        Switch(.32f, "Steering", new[] { "off", "on" }, () => car.HelpOn ? 1 : 0, v => car.HelpOn = v == 1); Switch(.64f, "Braking", new[] { "off", "light", "full" }, () => car.BrakeLevel, v => car.BrakeLevel = v);
+        Name(Y(7), "Number plate"); Field(new Rect(.32f, Y(7), .3f, High), 8, race.PlayerPlate, s => { race.PlayerPlate = CarMarks.CleanPlate(s); return race.PlayerPlate; });
+        var n = Label(m, new Rect(.63f, Y(7), .2f, High), 24); n.text = "Race no."; Field(new Rect(.83f, Y(7), .13f, High), 2, race.PlayerNumber, s => { race.PlayerNumber = CarMarks.CleanNumber(s); return race.PlayerNumber; });
+        var go = Button(m, new Rect(.04f, .125f, .6f, .125f), race.Begin); go.text = "Start race"; go.fontSize = 36; go.transform.parent.GetComponent<Image>().color = Go;
+        resume = Button(m, new Rect(.66f, .125f, .3f, .125f), race.CloseMenu).transform.parent.gameObject; var res = resume.GetComponentInChildren<Text>(); res.supportRichText = true; refresh.Add(() => res.text = race.Changed ? "Resume\n<size=17>Changes: from the next race</size>" : "Resume");
         sound = Button(m, new Rect(.04f, .025f, .3f, .09f), () => race.sound.Muted = !race.sound.Muted);
         Button(m, new Rect(.36f, .025f, .28f, .09f), () => credits.SetActive(true)).text = "Credits";
         Button(m, new Rect(.66f, .025f, .3f, .09f), () => leave.SetActive(true)).text = "Exit";
 
         void Name(float y, string text) { var t = Label(m, new Rect(.04f, y, .27f, High), 26); t.alignment = TextAnchor.MiddleLeft; t.text = text; }
+        void Switch(float x, string name, string[] items, Func<int> get, Action<int> set)
+        {
+            var t = Button(m, new Rect(x, Y(6), .31f, High), () => { set((get() + 1) % items.Length); Refresh(); }); var box = t.transform.parent.GetComponent<Image>();
+            refresh.Add(() => { int at = get(); t.text = name + ": " + items[at]; box.color = at > 0 ? Picked : new Color(1, 1, 1, .14f); });
+        }
         void Row(float y, string name, string[] items, Func<int> get, Action<int> set)
         {
             Name(y, name); float w = .64f / items.Length;
@@ -269,7 +333,7 @@ public class Hud : MonoBehaviour
         {
             // Once a second: what the player is doing and where. lat = metres from the middle of the road, + is left.
             nextDrive = Time.unscaledTime + 1; var c = car.Sim; var b = DriveInput.Read();
-            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "DRIVE t={0:F0} s={1:F0} lat={2:F1} kmh={3:F0} gas={4:F1} brake={5:F1} steer={6:F1} sand={7} hp={8:F0}", race.Clock, c.loc.s, c.loc.lat, c.vx * 3.6f, b.gas, b.brake, b.steer, c.dirt ? 1 : 0, c.hp);
+            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "DRIVE t={0:F0} s={1:F0} lat={2:F1} kmh={3:F0} gas={4:F1} brake={5:F1} steer={6:F1} sand={7} hp={8:F0} turned={9:F1} set={10}/{11}/{12} aid={13}/{14}/{15}", race.Clock, c.loc.s, c.loc.lat, c.vx * 3.6f, b.gas, b.brake, b.steer, c.dirt ? 1 : 0, c.hp, DriveInput.Turned, DriveInput.Full, DriveInput.Middle, DriveInput.Fast, car.HelpOn ? 1 : 0, car.BrakeLevel, car.Braked ? 1 : 0);
         }
         if (count < frames.Length) frames[count++] = dt;
         elapsed += dt;
@@ -277,7 +341,11 @@ public class Hud : MonoBehaviour
         Show(menu, race.MenuOpen); Show(preview.gameObject, race.MenuOpen); Show(strip.gameObject, race.MenuOpen); if (race.MenuOpen) CropPhoto(); Show(play.gameObject, !race.MenuOpen); Show(resume, race.CanResume);
         bool counting = race.State == Race.Phase.Count, over = race.State == Race.Phase.Finished;
         big.text = counting ? race.Countdown > 3 ? "Ready" : Mathf.CeilToInt(race.Countdown).ToString() : race.Clock < 1 ? "GO" : "";
-        brakePad.text = race.State == Race.Phase.Run && !race.Me.Down && car.Sim.WillReverse ? "Reverse" : "Brake";
+        bool tilt = DriveInput.Tilting; if (!race.MenuOpen) tuning = false; Show(gear, tilt && race.MenuOpen); Show(tune, tilt && race.MenuOpen && tuning); Show(buttonPads, !tilt); Show(tiltPads, tilt); Show(hint.gameObject, tilt && counting);
+        if (tilt && !race.MenuOpen) wheel.anchorMin = wheel.anchorMax = new Vector2(.5f - .5f * (counting || car.Auto ? 0 : DriveInput.Read().steer), .5f);
+        // The brake box lights up while the game brakes for the player.
+        var light = !race.MenuOpen && race.State == Race.Phase.Run && car.Braked ? new Color(.85f, .3f, .1f, .75f) : new Color(0, 0, 0, .3f); brakePad.transform.parent.GetComponent<Image>().color = brakeHalf.transform.parent.GetComponent<Image>().color = light;
+        brakePad.text = brakeHalf.text = race.State == Race.Phase.Run && !race.Me.Down && car.Sim.WillReverse ? "Reverse" : "Brake";
         string back = race.ReturnText; message.text = over ? "" : back != "" ? back : race.Message; Show(finish, over);
         // Too fast for the bend ahead: say so, and turn the speed red until it is safe.
         bool fast = car.TooFast && race.State == Race.Phase.Run && !race.Me.Down;
@@ -292,7 +360,7 @@ public class Hud : MonoBehaviour
             nextText = Time.unscaledTime + .2f;
             speed.text = Mathf.RoundToInt(car.Sim.Speed * 3.6f) + " km/h";
             place.text = $"P{race.Position}/{race.order.Count}   Lap {Mathf.Clamp(race.Me.lap, 1, race.RaceLaps)}/{race.RaceLaps}";
-            sound.text = race.sound.Muted ? "Sound off" : "Sound on";
+            sound.text = race.sound.Muted ? "Sound off" : "Sound on"; speaker.texture = race.sound.Muted ? quiet : loud;
             auto.text = car.Auto ? "Autopilot\non" : "Autopilot\noff";
             bool on = race.RaceDamage != Race.DamageMode.Off; Show(bar.transform.parent.gameObject, on); float hp = car.Sim.hp;
             health.text = !on ? "" : race.Me.wreck > 0 && !race.Me.Out ? "Repairing " + Mathf.CeilToInt(race.Me.wreck) : "Health " + Mathf.CeilToInt(hp) + "%";

@@ -4,6 +4,7 @@ Release notes, newest first.
 ## 1.3.0 (not released yet)
 A second track: The Pass, 3.6 km through a green valley with woods and a river.
 Choose your track in the start menu, with a picture and a map of each one.
+Exit closes the game completely and takes it out of the recent apps.
 
 ## 1.2.0 (2026-12-25)
 The road now runs beside the sea, with a beach and the sunset on the water.

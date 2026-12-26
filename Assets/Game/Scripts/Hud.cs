@@ -230,7 +230,21 @@ public class Hud : MonoBehaviour
 
     static void Show(GameObject g, bool on) { if (g.activeSelf != on) g.SetActive(on); }
 
-    static void Exit() { PlayerPrefs.Save(); Application.Quit(); }
+    static void Exit()
+    {
+        PlayerPrefs.Save();
+#if UNITY_ANDROID && !UNITY_EDITOR
+        // Take the game out of the recent apps too. Its picture there would show the question about leaving, as if the game were stuck.
+        try
+        {
+            using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"); using var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
+            using var manager = activity.Call<AndroidJavaObject>("getSystemService", "activity"); using var tasks = manager.Call<AndroidJavaObject>("getAppTasks");
+            for (int i = tasks.Call<int>("size") - 1; i >= 0; i--) { using var task = tasks.Call<AndroidJavaObject>("get", i); task.Call("finishAndRemoveTask"); }
+        }
+        catch (Exception e) { Debug.LogWarning("Recent apps: " + e.Message); }
+#endif
+        Application.Quit();
+    }
 
     void OnDestroy() => backKey?.Dispose();
 

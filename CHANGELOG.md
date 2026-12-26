@@ -1,7 +1,7 @@
 # Changes
 Release notes, newest first.
 
-## 1.4.0 (not released yet)
+## 1.4.0 (2026-12-27)
 A second vehicle: the Dune Ranger, an off-roader.
 A view from the driver's seat, with working instruments, for both vehicles.
 Tilt steering: turn the phone like a steering wheel. Left side brakes, right side is the gas.

@@ -15,7 +15,7 @@ public class Hud : MonoBehaviour
     public Race race;
     public int targetFps = 30;
     public TextAsset creditsText;
-    public Texture2D[] mapTextures; // one for each circuit
+    public Texture2D[] mapTextures, pictures; public float[] lengths; // one for each circuit; lengths in metres
     public Sprite dot;
 
     /// Position on the map, 0-1 from the bottom left. North (+z) is up.
@@ -30,7 +30,7 @@ public class Hud : MonoBehaviour
     int count; float elapsed, nextText, nextMap, nextDrive;
     Font font; Transform play, map;
     Text place, speed, perf, big, list, auto, sound, message, health, brake, brakePad; Image bar; Outline speedEdge;
-    GameObject menu, finish, credits, resume, leave; UnityEngine.InputSystem.InputAction backKey;
+    RectTransform preview; RawImage photo, photoMap; Text title; GameObject menu, finish, credits, resume, leave; UnityEngine.InputSystem.InputAction backKey;
 
     void Awake()
     {
@@ -138,8 +138,36 @@ public class Hud : MonoBehaviour
         finish.SetActive(false);
     }
 
+    // The circuit picked in the menu, above the car: a picture, its map, name and length. The race itself changes only when it starts.
+    void MakePreview()
+    {
+        preview = new GameObject("Preview").AddComponent<RectTransform>(); Fit(preview, transform, new Rect(.62f, .64f, .365f, .33f));
+        Box(preview, new Rect(0, 0, 1, 1), new Color(1, 1, 1, .85f)).raycastTarget = false;
+        var frame = new GameObject("Frame").AddComponent<RectTransform>(); Fit(frame, preview, new Rect(0, 0, 1, 1)); frame.offsetMin = new Vector2(3, 3); frame.offsetMax = new Vector2(-3, -3);
+        photo = new GameObject("Photo").AddComponent<RawImage>(); photo.raycastTarget = false; Fit(photo.rectTransform, frame, new Rect(0, 0, 1, 1));
+        Box(frame, new Rect(0, 0, 1, .2f), new Color(0, 0, 0, .7f)).raycastTarget = false;
+        title = Label(frame, new Rect(.03f, 0, .94f, .2f), 24); title.alignment = TextAnchor.MiddleLeft; title.supportRichText = true;
+        var shade = Box(frame, new Rect(0, 0, 1, 1), new Color(0, 0, 0, .4f)); shade.raycastTarget = false; var k = shade.rectTransform; k.anchorMin = k.anchorMax = k.pivot = Vector2.one; k.anchoredPosition = new Vector2(-6, -6); k.sizeDelta = new Vector2(120, 120);
+        photoMap = new GameObject("Shape").AddComponent<RawImage>(); photoMap.raycastTarget = false; var s = photoMap.rectTransform; s.SetParent(frame, false);
+        s.anchorMin = s.anchorMax = s.pivot = Vector2.one; s.anchoredPosition = new Vector2(-6, -6); s.sizeDelta = new Vector2(120, 120);
+        refresh.Add(() =>
+        {
+            int c = race.Circuit; photo.texture = pictures[c]; photoMap.texture = mapTextures[c];
+            title.text = $"<b>{Track.Name(c)}</b>   {lengths[c] / 1000:0.0} km   {Track.About(c)}";
+        });
+    }
+
+    // Fill the frame without stretching, on any shape of screen. Its size is not known yet when the menu is made.
+    void CropPhoto()
+    {
+        var r = photo.rectTransform.rect; if (!photo.texture || r.height < 1) return;
+        float shape = r.width / r.height * photo.texture.height / photo.texture.width, w = Mathf.Min(1, shape), h = Mathf.Min(1, 1 / shape); var uv = new Rect((1 - w) / 2, (1 - h) / 2, w, h);
+        if (photo.uvRect != uv) photo.uvRect = uv;
+    }
+
     void MakeMenu()
     {
+        MakePreview();
         menu = Box(transform, new Rect(.02f, .03f, .58f, .94f), new Color(0, 0, 0, .82f)).gameObject; var m = menu.transform;
         const float High = .088f; Label(m, new Rect(.04f, .885f, .92f, .11f), 44).text = "Dust to Coast Racing";
         Row(.785f, "Track", Enumerable.Range(0, Track.Count).Select(Track.Name).ToArray(), () => race.Circuit, v => race.Circuit = v);
@@ -229,7 +257,7 @@ public class Hud : MonoBehaviour
         if (count < frames.Length) frames[count++] = dt;
         elapsed += dt;
         if (race.MenuOpen && !menu.activeSelf) Refresh();
-        Show(menu, race.MenuOpen); Show(play.gameObject, !race.MenuOpen); Show(resume, race.CanResume);
+        Show(menu, race.MenuOpen); Show(preview.gameObject, race.MenuOpen); if (race.MenuOpen) CropPhoto(); Show(play.gameObject, !race.MenuOpen); Show(resume, race.CanResume);
         bool counting = race.State == Race.Phase.Count, over = race.State == Race.Phase.Finished;
         big.text = counting ? race.Countdown > 3 ? "Ready" : Mathf.CeilToInt(race.Countdown).ToString() : race.Clock < 1 ? "GO" : "";
         brakePad.text = race.State == Race.Phase.Run && !race.Me.Down && car.Sim.WillReverse ? "Reverse" : "Brake";

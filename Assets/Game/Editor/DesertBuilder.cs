@@ -42,7 +42,7 @@ public static class DesertBuilder
         car.transform.SetPositionAndRotation(Track.ToUnity(Track.X[s], Track.Y[s] + .015f, Track.Z[s]), Quaternion.LookRotation(Track.ToUnity(Track.TX[s], 0, Track.TZ[s])));
         cam.transform.position = car.transform.TransformPoint(0, 1.5f, -5.5f); cam.transform.LookAt(car.transform.TransformPoint(0, .92f, 4));
         var race = new GameObject("Race").AddComponent<Race>(); race.player = car; race.rivals = rivals;
-        var hud = new GameObject("Hud").AddComponent<Hud>(); hud.car = car; hud.race = race; hud.creditsText = Load<TextAsset>("Assets/Game/CREDITS.txt"); var maps = new List<Texture2D> { CircuitMap() }; hud.dot = Dot();
+        var hud = new GameObject("Hud").AddComponent<Hud>(); hud.car = car; hud.race = race; hud.creditsText = Load<TextAsset>("Assets/Game/CREDITS.txt"); var maps = new List<Texture2D> { CircuitMap() }; var lengths = new List<float> { Track.Length }; hud.dot = Dot();
         race.sound = Sound(); race.effects = Effects();
         race.marks = new GameObject("TyreMarks").AddComponent<TyreMarks>(); race.marks.material = Save(new Material(Load<Shader>(Art + "TyreMarks.shader")), "TyreMarks.mat");
         var bench = new GameObject("Bench").AddComponent<Bench>(); bench.car = car; bench.race = race;
@@ -52,9 +52,9 @@ public static class DesertBuilder
         for (int c = 1; c < Track.Count; c++)
         {
             Track.Use(c); prefix = $"Track{c}_"; var w = new GameObject("World " + Track.Name(c)).transform; worlds.Add(w.gameObject);
-            World(w); Scenery(w); Signs(w); if (Track.HasCoast) Coast(w); if (Track.Green) { River(w); Plants(w); } maps.Add(CircuitMap());
+            World(w); Scenery(w); Signs(w); if (Track.HasCoast) Coast(w); if (Track.Green) { River(w); Plants(w); } maps.Add(CircuitMap()); lengths.Add(Track.Length);
         }
-        Track.Use(0); prefix = ""; race.worlds = worlds.ToArray(); hud.mapTextures = maps.ToArray();
+        Track.Use(0); prefix = ""; race.worlds = worlds.ToArray(); hud.mapTextures = maps.ToArray(); hud.lengths = lengths.ToArray(); hud.pictures = Enumerable.Range(0, Track.Count).Select(c => Load<Texture2D>($"{Art}track_{c}.jpg")).ToArray();
         Check(car); Debug.Log("All circuits: " + Stats()); foreach (var w in worlds.Skip(1)) w.SetActive(false);
         EditorSceneManager.SaveScene(scene, ScenePath);
         EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
@@ -97,6 +97,12 @@ public static class DesertBuilder
     {
         Tex("sky_8k.jpg", 4096, false, false); Tex("asphalt_04_diff.jpg", 1024, false, true); Tex("dry_ground_rocks_diff.jpg", 1024, false, true);
         Tex("signs.png", 1024, false, true); Tex("asphalt_04_nor.jpg", 1024, true, true); Tex("dry_ground_rocks_nor.jpg", 1024, true, true);
+        for (int c = 0; c < Track.Count; c++) // for the menu; made by TrackPictures
+        {
+            var i = AssetImporter.GetAtPath($"{Art}track_{c}.jpg") as TextureImporter; if (i == null || i.npotScale == TextureImporterNPOTScale.None) continue;
+            i.npotScale = TextureImporterNPOTScale.None; i.mipmapEnabled = false; i.wrapMode = TextureWrapMode.Clamp;
+            i.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = 2048, format = TextureImporterFormat.ASTC_6x6 }); i.SaveAndReimport();
+        }
         Tex("grass_diff.jpg", 1024, false, true); Tex("plants.png", 2048, false, true); Tex("plants_shape.png", 1024, false, true);
         var plants = (TextureImporter)AssetImporter.GetAtPath(Art + "plants.png"); var shape = (TextureImporter)AssetImporter.GetAtPath(Art + "plants_shape.png");
         if (!plants.mipMapsPreserveCoverage || shape.sRGBTexture)

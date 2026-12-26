@@ -25,7 +25,7 @@ public static class Track
     /// What makes one circuit. Mesas are flat-topped hills with steep sides: x, z, height, radius.
     class Circuit
     {
-        public string name; public double[,] points, hills, mesas = new double[0, 4], river = new double[0, 3]; public bool coast, green; public float map, fadeFrom = 560, fadeTo = 690, bendBrake = 1;
+        public string name, about; public double[,] points, hills, mesas = new double[0, 4], river = new double[0, 3]; public bool coast, green; public float map, fadeFrom = 560, fadeTo = 690, bendBrake = 1;
         public Data data; // worked out when first used
     }
     class Data { public int n; public float length, ds, sea; public float[] x, y, z, tx, tz, k, line, lineK; public int[] rail; public short[] grid; }
@@ -49,10 +49,10 @@ public static class Track
 
     static readonly Circuit[] circuits =
     {
-        new() { name = "The Coast", points = CoastPoints, hills = CoastHills, coast = true, map = .00104f },
+        new() { name = "The Coast", about = "Desert road by the sea", points = CoastPoints, hills = CoastHills, coast = true, map = .00104f },
         new()
         {
-            name = "The Pass", points = PassPoints, map = .00098f, fadeFrom = 720, fadeTo = 830, bendBrake = .3f, green = true,
+            name = "The Pass", about = "Green valley and river", points = PassPoints, map = .00098f, fadeFrom = 720, fadeTo = 830, bendBrake = .3f, green = true,
             hills = new double[,] { {-330,280,17,215} },
             mesas = new double[,]
             {
@@ -68,6 +68,7 @@ public static class Track
     };
     public static int Count => circuits.Length;
     public static string Name(int c) => circuits[c].name;
+    public static string About(int c) => circuits[c].about;
     /// Which circuit is in use, and what belongs to it.
     public static int Current { get; private set; } = -1;
     public static bool HasCoast => circuits[Current].coast;

@@ -370,7 +370,7 @@ public class Hud : MonoBehaviour
         var light = !race.MenuOpen && race.State == Race.Phase.Run && car.Braked ? new Color(.85f, .3f, .1f, .75f) : new Color(0, 0, 0, seat ? .12f : .3f); gasPad.color = gasHalf.color = new Color(0, 0, 0, seat ? .12f : .3f); brakePad.transform.parent.GetComponent<Image>().color = brakeHalf.transform.parent.GetComponent<Image>().color = light;
         brakePad.text = brakeHalf.text = race.State == Race.Phase.Run && !race.Me.Down && car.Sim.WillReverse ? "Reverse" : "Brake";
         string back = race.ReturnText; message.text = over ? "" : back != "" ? back : race.Message; Show(finish, over);
-        // Too fast for the bend ahead: the speed is bold and blinks red and white until it is safe, always at full brightness. From the seat Dash shows it.
+        // Too fast for the bend ahead: the speed is larger, bold and blinks red and white until it is safe, always at full brightness. From the seat Dash shows it.
         bool fast = car.TooFast && race.State == Race.Phase.Run && !race.Me.Down;
         // The arrow comes about 3 seconds before the bend, and changes to the next one shortly before the end of a bend.
         float v = car.Sim.vx, from = car.Sim.loc.s + Mathf.Max(v, 0) * .4f; int bend = race.State == Race.Phase.Run && !race.Me.Down && (seat || message.text == "" && big.text == "") ? Track.BendAhead(from, fast ? 220 : Mathf.Max(45, v * 2.6f)) : 0;
@@ -386,7 +386,7 @@ public class Hud : MonoBehaviour
         if (Time.unscaledTime >= nextText)
         {
             nextText = Time.unscaledTime + .2f;
-            int kmh = Mathf.RoundToInt(car.Sim.Speed * 3.6f); speed.text = speedEdge.enabled ? $"<b>{kmh}</b> km/h" : $"{kmh} km/h";
+            int kmh = Mathf.RoundToInt(car.Sim.Speed * 3.6f); speed.text = speedEdge.enabled ? $"<b><size=72>{kmh}</size></b> km/h" : $"{kmh} km/h";
             place.text = $"P{race.Position}/{race.order.Count}   Lap {Mathf.Clamp(race.Me.lap, 1, race.RaceLaps)}/{race.RaceLaps}";
             sound.text = race.sound.Muted ? "Sound off" : "Sound on"; speaker.texture = race.sound.Muted ? quiet : loud;
             auto.text = car.Auto ? "Autopilot\non" : "Autopilot\noff";

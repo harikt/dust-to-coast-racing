@@ -6,6 +6,9 @@ A second vehicle: the Dune Ranger, an off-roader.
 Tilt steering: turn the phone like a steering wheel. The left side of the screen is the brake, the right side the gas.
 Braking help: the game can brake before a bend, a little or fully. The brake lights up when it does.
 A sound button on the race screen.
+A view from the driver's seat, with working instruments, for the car.
+An arrow shows which way the next bend goes.
+When you are too fast for a bend, your speed grows and blinks red, instead of the word BRAKE.
 
 ## 1.3.0 (2026-12-26)
 A second track: The Pass, 3.6 km through a green valley with woods and a river.

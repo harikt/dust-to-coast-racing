@@ -52,7 +52,7 @@ public static class DesertBuilder
         for (int c = 1; c < Track.Count; c++)
         {
             Track.Use(c); prefix = $"Track{c}_"; var w = new GameObject("World " + Track.Name(c)).transform; worlds.Add(w.gameObject);
-            World(w); Scenery(w); Signs(w); if (Track.HasCoast) Coast(w); maps.Add(CircuitMap());
+            World(w); Scenery(w); Signs(w); if (Track.HasCoast) Coast(w); if (Track.Green) { River(w); Plants(w); } maps.Add(CircuitMap());
         }
         Track.Use(0); prefix = ""; race.worlds = worlds.ToArray(); hud.mapTextures = maps.ToArray();
         Check(car); Debug.Log("All circuits: " + Stats()); foreach (var w in worlds.Skip(1)) w.SetActive(false);
@@ -97,9 +97,17 @@ public static class DesertBuilder
     {
         Tex("sky_8k.jpg", 4096, false, false); Tex("asphalt_04_diff.jpg", 1024, false, true); Tex("dry_ground_rocks_diff.jpg", 1024, false, true);
         Tex("signs.png", 1024, false, true); Tex("asphalt_04_nor.jpg", 1024, true, true); Tex("dry_ground_rocks_nor.jpg", 1024, true, true);
+        Tex("grass_diff.jpg", 1024, false, true); Tex("plants.png", 2048, false, true); Tex("plants_shape.png", 1024, false, true);
+        var plants = (TextureImporter)AssetImporter.GetAtPath(Art + "plants.png"); var shape = (TextureImporter)AssetImporter.GetAtPath(Art + "plants_shape.png");
+        if (!plants.mipMapsPreserveCoverage || shape.sRGBTexture)
+        {
+            plants.mipMapsPreserveCoverage = true; plants.alphaTestReferenceValue = .3f; plants.wrapMode = shape.wrapMode = TextureWrapMode.Clamp; shape.sRGBTexture = false;
+            plants.SaveAndReimport(); shape.SaveAndReimport();
+        }
         void Tex(string f, int size, bool normal, bool mips)
         {
             var t = (TextureImporter)AssetImporter.GetAtPath(Art + f);
+            if (f.StartsWith("plants") && t.maxTextureSize == size && t.GetPlatformTextureSettings("Android").overridden) return; // set up below, once
             t.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
             t.sRGBTexture = !normal; t.mipmapEnabled = mips; t.maxTextureSize = size; t.anisoLevel = normal ? 2 : 4;
             t.wrapMode = TextureWrapMode.Repeat;
@@ -234,7 +242,12 @@ public static class DesertBuilder
 
     static void World(Transform root)
     {
-        var ground = Simple("Ground", Track.Current == 0 ? new Color(.8f, .92f, 1f) : new Color(.88f, .8f, .75f), Load<Texture2D>(Art + "dry_ground_rocks_diff.jpg"));
+        Material ground;
+        if (Track.Green)
+        {
+            ground = new Material(Load<Shader>(Art + "Meadow.shader")); ground.SetTexture("_BaseMap", Load<Texture2D>(Art + "grass_diff.jpg")); ground.SetTexture("_Earth", Load<Texture2D>(Art + "dry_ground_rocks_diff.jpg")); Save(ground, "Ground.mat");
+        }
+        else ground = Simple("Ground", new Color(.8f, .92f, 1f), Load<Texture2D>(Art + "dry_ground_rocks_diff.jpg"));
         var road = Simple("Road", new Color(.66f, .72f, .8f), Load<Texture2D>(Art + "asphalt_04_diff.jpg"));
         var white = Lit("PaintWhite", new Color(.62f, .6f, .55f), 0, .2f); var yellow = Lit("PaintYellow", new Color(.68f, .42f, .07f), 0, .2f);
         var steel = Lit("Steel", new Color(.6f, .6f, .56f), .7f, .5f); steel.SetFloat("_Cull", 0);
@@ -253,7 +266,7 @@ public static class DesertBuilder
                 if (i < tile && j < tile) { int a = j * (tile + 1) + i, m = tile + 1; ix.AddRange(new[] { a, a + m, a + 1, a + 1, a + m, a + m + 1 }); }
             }
             if (p.All(q => q.y < Track.Sea - 2)) { meshCount++; continue; } // under the sea
-            Add(root, "Terrain", MakeMesh("Terrain", p, uv, ix, TerrainNormal), ground, false);
+            Add(root, "Terrain", Meadow(MakeMesh("Terrain", p, uv, ix, TerrainNormal)), ground, false);
         }
 
         // Road, verges and paint, in pieces of about 100 m.
@@ -315,7 +328,7 @@ public static class DesertBuilder
                 }
             }
             bool isGround = mat == ground;
-            Add(root, name, MakeMesh(name, p, uv, ix, isGround ? TerrainNormal : null), mat, shadow);
+            var made = MakeMesh(name, p, uv, ix, isGround ? TerrainNormal : null); Add(root, name, isGround ? Meadow(made) : made, mat, shadow);
         }
 
         void Dashes(int from, int n)
@@ -333,6 +346,88 @@ public static class DesertBuilder
                 ix.AddRange(new[] { a, a + 2, a + 1, a + 1, a + 2, a + 3 });
             }
             if (p.Count > 0) Add(root, "Dashes", MakeMesh("Dashes", p, uv, ix), yellow, false);
+        }
+    }
+
+    // What the green ground needs to know at each point: earth beside the road, shade in the woods, wet river banks.
+    static Mesh Meadow(Mesh m)
+    {
+        if (!Track.Green) return m;
+        m.SetColors(m.vertices.Select(p =>
+        {
+            float x = -p.x, z = p.z, d = Track.Locate(x, z).d, r = Track.RiverAt(x, z, out _), edge = 1.6f * Mathf.PerlinNoise(x * .13f + 50, z * .13f + 50);
+            return new Color(1 - Track.SStep(6.6f, 8.2f + edge, d), Woods(x, z) * Track.SStep(24, 45, d), 1 - Track.SStep(Track.RiverHalf, Track.RiverHalf + 2.5f + 2 * edge, r), 1);
+        }).ToList()); EditorUtility.SetDirty(m); return m;
+    }
+
+    // Where the woods are: 0 open meadow, 1 thick.
+    static float Woods(float x, float z) => Track.SStep(.43f, .62f, .72f * Mathf.PerlinNoise(x / 120 + 40.3f, z / 120 + 71.7f) + .28f * Mathf.PerlinNoise(x / 38 + 12.1f, z / 38 + 33.9f));
+
+    static void River(Transform root)
+    {
+        var mat = Save(new Material(Load<Shader>(Art + "River.shader")), "River.mat"); var c = Track.River; int n = c.GetLength(0); const int piece = 30, w = 9;
+        for (int from = 0; from < n - 1; from += piece)
+        {
+            var p = new List<Vector3>(); var uv = new List<Vector2>(); var ix = new List<int>(); int rows = Mathf.Min(piece, n - 1 - from);
+            for (int k = 0; k <= rows; k++)
+            {
+                int i = from + k, a = Mathf.Max(i - 1, 0), b = Mathf.Min(i + 1, n - 1); var t = new Vector2(c[b, 0] - c[a, 0], c[b, 1] - c[a, 1]).normalized;
+                for (int j = 0; j < w; j++)
+                {
+                    float o = (j - (w - 1) / 2f) * 3.4f, x = c[i, 0] + t.y * o, z = c[i, 1] - t.x * o; p.Add(Track.ToUnity(x, c[i, 2], z)); uv.Add(new Vector2(c[i, 2] - Track.Height(x, z), 0));
+                    if (k < rows && j < w - 1) { int q = k * w + j; ix.AddRange(new[] { q, q + w, q + 1, q + 1, q + w, q + w + 1 }); }
+                }
+            }
+            Add(root, "TerrainRiver", MakeMesh("TerrainRiver", p, uv, ix, _ => Vector3.up), mat, false);
+        }
+    }
+
+    // Trees, bushes and grass, as flat cards in one mesh for each part of the valley. The pictures were made from
+    // detailed Poly Haven plants; plants.txt says where each one is on the sheet and its size when it is 1 m high.
+    static void Plants(Transform root)
+    {
+        var mat = new Material(Load<Shader>(Art + "Plants.shader")); mat.SetTexture("_BaseMap", Load<Texture2D>(Art + "plants.png")); mat.SetTexture("_Shape", Load<Texture2D>(Art + "plants_shape.png")); Save(mat, "Plants.mat");
+        var kinds = File.ReadAllLines(Art + "plants.txt").Select(l => l.Split(' ')).GroupBy(l => l[0]).ToDictionary(g => g.Key, g => g.Select(l => l.Skip(1).Select(q => float.Parse(q, System.Globalization.CultureInfo.InvariantCulture)).ToArray()).ToArray());
+        var rnd = new System.Random(29); float R(float a, float b) => a + (b - a) * (float)rnd.NextDouble();
+        var cells = new Dictionary<(string, int, int), List<(Vector3 p, float h, float[] card, Color tint)>>(); var solid = new List<Solids.Item>(); var count = new Dictionary<string, int>();
+        // Trees everywhere: thick in the woods, a few in the meadows, more along the river.
+        const float gap = 9.5f; int reach = (int)(740 / gap);
+        for (int j = -reach; j <= reach; j++) for (int i = -reach; i <= reach; i++)
+        {
+            float x = (i + R(-.45f, .45f)) * gap, z = (j + R(-.45f, .45f)) * gap, d = Track.Locate(x, z).d, r = Track.RiverAt(x, z, out _), chance = R(0, 1), pick = R(0, 1);
+            if (d < 15.5f || r < 14 || x * x + z * z > 740 * 740) continue;
+            float woods = Woods(x, z), much = Mathf.Max(.04f + .62f * woods, r < 26 ? .3f : 0) * Mathf.Lerp(.42f, 1, Track.SStep(20, 60, d)); if (chance > much) continue;
+            string kind = pick < .42f ? "tree_small_02" : pick < .72f ? "jacaranda_tree" : "island_tree_01"; float h = kind == "tree_small_02" ? R(8, 12.5f) : kind == "jacaranda_tree" ? R(10, 15.5f) : R(6.5f, 10);
+            Put(kind, d < 75 ? "TreesNear" : "TreesFar", x, z, h, .25f); if (d < 32) solid.Add(new Solids.Item { x = x, z = z, yaw = 0, a = .32f, b = .32f, kind = Solids.Kind.Tree });
+        }
+        // Bushes and grass only where they can be seen from the road.
+        for (int n = 0; n < 2600; n++) Beside("bush", "Bushes", 11.5f, 75, 1.2f, 3, 1.5f);
+        for (int n = 0; n < 7000; n++) Beside("grass", "Grass", 7.6f, 30, .45f, 1, 1.7f);
+        foreach (var ((name, _, _), list) in cells)
+        {
+            var pos = new List<Vector3>(); var uv = new List<Vector2>(); var off = new List<Vector2>(); var col = new List<Color>(); var ix = new List<int>(); var b = new Bounds(list[0].p, Vector3.zero); float big = 0;
+            foreach (var (p, h, k, tint) in list)
+            {
+                int a = pos.Count; for (int c = 0; c < 4; c++) { pos.Add(p); uv.Add(new Vector2(k[(c & 1) * 2], k[1 + (c >> 1) * 2])); off.Add(new Vector2(k[4 + (c & 1) * 2], k[5 + (c >> 1) * 2]) * h); col.Add(tint); }
+                ix.AddRange(new[] { a, a + 2, a + 1, a + 1, a + 2, a + 3 }); b.Encapsulate(p); big = Mathf.Max(big, h);
+            }
+            var m = new Mesh { name = name }; m.SetVertices(pos); m.SetUVs(0, uv); m.SetUVs(1, off); m.SetColors(col); m.SetTriangles(ix, 0); b.Expand(big * 2.2f); m.bounds = b; // the cards reach beyond their feet
+            var g = Add(root, name, Save(m, $"{name}_{meshCount++}.asset"), mat, name == "TreesNear"); if (name == "Grass") g.layer = PlayerCar.RockLayer; else if (name == "Bushes") g.layer = PlayerCar.TreeLayer;
+        }
+        var solids = root.GetComponentInChildren<Solids>(); solids.items = solids.items.Concat(solid).ToArray();
+        Debug.Log("CHECK plants: " + string.Join(", ", count.Select(q => q.Key + " " + q.Value)) + $", {cells.Count} meshes, {solid.Count} trunks a car can reach");
+
+        void Beside(string kind, string name, float min, float max, float small, float tall, float power)
+        {
+            int i = rnd.Next(Track.N); float o = (rnd.Next(2) * 2 - 1) * Mathf.Lerp(min, max, Mathf.Pow(R(0, 1), power)), x = Track.X[i] + Track.TZ[i] * o, z = Track.Z[i] - Track.TX[i] * o;
+            if (Track.Locate(x, z).d < min - .2f || Track.RiverAt(x, z, out _) < Track.RiverHalf + 2.5f || R(0, 1) > .25f + Mathf.PerlinNoise(x / 17 + 9, z / 17 + 9)) return;
+            Put(kind, name, x, z, R(small, tall), kind == "grass" ? 5 : 1);
+        }
+        void Put(string kind, string name, float x, float z, float h, float wind)
+        {
+            const float size = 150; var key = (name, Mathf.FloorToInt(x / size), Mathf.FloorToInt(z / size)); if (!cells.TryGetValue(key, out var l)) cells[key] = l = new();
+            float light = R(.85f, 1.3f), warm = R(-.12f, .12f); var c = kind == "jacaranda_tree" ? new Color(.84f, 1.42f, .85f) : kind == "grass" ? new Color(.36f, .62f, .29f) : kind == "bush" ? new Color(.52f, .82f, .46f) : new Color(.78f, 1.05f, .74f); var cards = kinds[kind]; count[kind] = count.GetValueOrDefault(kind) + 1;
+            l.Add((Track.ToUnity(x, Track.Height(x, z) - .04f * h, z), h, cards[rnd.Next(cards.Length)], new Color(c.r * light * (1 + warm), c.g * light, c.b * light, Mathf.Min(wind / 5, 1))));
         }
     }
 
@@ -474,16 +569,16 @@ public static class DesertBuilder
     {
         var solids = new GameObject("Solids").AddComponent<Solids>(); solids.transform.SetParent(root, false); var items = new List<Solids.Item>();
         var rnd = new System.Random(11); float R(float a, float b) => a + (b - a) * (float)rnd.NextDouble();
+        if (Track.Green)
+        {
+            // Only a few stones: the plants come later, in Plants.
+            Scatter("namaqualand_boulder_03", 60, 10.5f, 60, .4f, 2.2f, false); Scatter("namaqualand_boulder_05", 60, 10.5f, 60, .4f, 2.2f, false);
+            Scatter("namaqualand_boulder_03", 10, 27, 75, 3, 6, false); Scatter("namaqualand_boulder_05", 10, 27, 75, 3, 6, false);
+            solids.items = items.ToArray(); return;
+        }
         Scatter("namaqualand_boulder_03", 90, 10.5f, 60, .4f, 2.6f, false);
         Scatter("namaqualand_boulder_05", 90, 10.5f, 60, .4f, 2.6f, false);
         Scatter("quiver_tree_02", 30, 13, 70, 3.2f, 6, true);
-        if (Track.Current == 1)
-        {
-            // The Pass is longer and rockier: more of everything, and boulders as big as a house well back from the road.
-            Scatter("namaqualand_boulder_03", 45, 10.5f, 60, .4f, 2.6f, false); Scatter("namaqualand_boulder_05", 45, 10.5f, 60, .4f, 2.6f, false);
-            Scatter("quiver_tree_02", 16, 13, 70, 3.2f, 6, true);
-            Scatter("namaqualand_boulder_03", 26, 27, 75, 4, 9, false); Scatter("namaqualand_boulder_05", 26, 27, 75, 4, 9, false);
-        }
 
         solids.items = items.ToArray(); Debug.Log($"Solids: {items.Count(i => i.kind == Solids.Kind.Rock)} rocks, {items.Count(i => i.kind == Solids.Kind.Bump)} low stones, {items.Count(i => i.kind == Solids.Kind.Tree)} trees");
 
@@ -497,7 +592,7 @@ public static class DesertBuilder
                 float x = Track.X[i] + Track.TZ[i] * o, z = Track.Z[i] - Track.TX[i] * o;
                 if (Track.Locate(x, z).d < min - .3f) continue;
                 float s = tree ? R(small, big) : small + (big - small) * Mathf.Pow(R(0, 1), 3), k = s / size;
-                var g = Add(root, file, mesh, mat, true).transform; g.gameObject.layer = tree || small >= 4 ? PlayerCar.TreeLayer : PlayerCar.RockLayer;
+                var g = Add(root, file, mesh, mat, true).transform; g.gameObject.layer = tree || small >= 3 ? PlayerCar.TreeLayer : PlayerCar.RockLayer;
                 g.GetComponent<MeshRenderer>().meshLodSelectionBias = 1;
                 g.localScale = Vector3.one * k; float yaw = R(0, 360); g.rotation = Quaternion.Euler(tree ? 0 : R(-11, 11), yaw, tree ? 0 : R(-11, 11));
                 bool wet = Track.Height(x, z) < Track.Sea + .4f; // nothing stands in the sea

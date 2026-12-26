@@ -25,7 +25,7 @@ public static class Track
     /// What makes one circuit. Mesas are flat-topped hills with steep sides: x, z, height, radius.
     class Circuit
     {
-        public string name; public double[,] points, hills, mesas = new double[0, 4]; public bool coast; public float map, fadeFrom = 560, fadeTo = 690, bendBrake = 1;
+        public string name; public double[,] points, hills, mesas = new double[0, 4], river = new double[0, 3]; public bool coast, green; public float map, fadeFrom = 560, fadeTo = 690, bendBrake = 1;
         public Data data; // worked out when first used
     }
     class Data { public int n; public float length, ds, sea; public float[] x, y, z, tx, tz, k, line, lineK; public int[] rail; public short[] grid; }
@@ -52,12 +52,17 @@ public static class Track
         new() { name = "The Coast", points = CoastPoints, hills = CoastHills, coast = true, map = .00104f },
         new()
         {
-            name = "The Pass", points = PassPoints, map = .00098f, fadeFrom = 720, fadeTo = 830, bendBrake = .3f,
+            name = "The Pass", points = PassPoints, map = .00098f, fadeFrom = 720, fadeTo = 830, bendBrake = .3f, green = true,
             hills = new double[,] { {-330,280,17,215} },
             mesas = new double[,]
             {
                 {190,-150,48,105},{-210,-215,34,66},{330,240,46,90},{-510,20,40,75},{-60,480,42,85},{520,230,50,100},{-470,-440,45,90},{100,-520,40,95},{-100,170,26,55},{-335,205,30,52},
                 {-560,330,58,100},{640,-120,60,110},{-650,-200,55,110},{-260,610,62,110},{270,560,50,100},{-250,-600,55,105},{600,-420,58,120},{-680,120,50,80}
+            },
+            // Beside the start straight, on the outside: x, z, height of the water.
+            river = new double[,]
+            {
+                {830,-690,4.5},{640,-600,3.8},{480,-535,3.2},{350,-450,2.7},{250,-402,1.9},{167,-390,1},{60,-394,-.3},{-53,-397,-1.5},{-160,-395,-2.3},{-275,-384,-3.2},{-370,-345,-3.5},{-440,-310,-3.6},{-540,-330,-3.8},{-650,-350,-4},{-830,-330,-4.2}
             }
         }
     };
@@ -66,13 +71,15 @@ public static class Track
     /// Which circuit is in use, and what belongs to it.
     public static int Current { get; private set; } = -1;
     public static bool HasCoast => circuits[Current].coast;
+    /// A green valley: meadows, woods and a river in place of the desert. The mesas are drawn as round hills there.
+    public static bool Green => circuits[Current].green;
     /// The hardest that rivals and the autopilot brake while turning (1 = no limit).
     public static float BendBrake => circuits[Current].bendBrake;
     /// Size of a metre on the small map (which is 1 wide), so that each circuit fills it.
     public static float MapScale => circuits[Current].map;
 
     const int Cell = 10, Grid = 150;
-    static double[,] P, Hills, Mesas; static short[] grid; static float fadeFrom, fadeTo; static bool coast;
+    static double[,] P, Hills, Mesas; static float[,] river = new float[0, 3]; static short[] grid; static float fadeFrom, fadeTo; static bool coast;
 
     public static Vector3 ToUnity(float x, float y, float z) => new Vector3(-x, y, z);
     public static int Mod(int i, int n) => ((i % n) + n) % n;
@@ -87,7 +94,7 @@ public static class Track
     public static void Use(int c)
     {
         c = Math.Clamp(c, 0, circuits.Length - 1); if (c == Current) return;
-        var o = circuits[c]; Current = c; P = o.points; Hills = o.hills; Mesas = o.mesas; coast = o.coast; fadeFrom = o.fadeFrom; fadeTo = o.fadeTo;
+        var o = circuits[c]; Current = c; P = o.points; Hills = o.hills; Mesas = o.mesas; coast = o.coast; fadeFrom = o.fadeFrom; fadeTo = o.fadeTo; river = Smooth(o.river);
         if (o.data == null)
         {
             grid = new short[Grid * Grid]; Calculate();
@@ -95,6 +102,32 @@ public static class Track
             return;
         }
         var d = o.data; N = d.n; Length = d.length; Ds = d.ds; Sea = d.sea; X = d.x; Y = d.y; Z = d.z; TX = d.tx; TZ = d.tz; K = d.k; Line = d.line; LineK = d.lineK; RailSide = d.rail; grid = d.grid;
+    }
+
+    /// The middle of the river, every few metres: x, z, height of the water. Empty without one.
+    public static float[,] River => river;
+    public const float RiverHalf = 9;
+    static float[,] Smooth(double[,] p)
+    {
+        const int steps = 14; int n = p.GetLength(0); if (n == 0) return new float[0, 3];
+        var o = new float[(n - 1) * steps + 1, 3];
+        for (int i = 0; i < o.GetLength(0); i++)
+        {
+            int b = Math.Min(i / steps, n - 2), a = Math.Max(b - 1, 0), c = b + 1, d = Math.Min(b + 2, n - 1); double t = (double)i / steps - b;
+            for (int k = 0; k < 3; k++) o[i, k] = (float)(.5 * (2 * p[b, k] + (p[c, k] - p[a, k]) * t + (2 * p[a, k] - 5 * p[b, k] + 4 * p[c, k] - p[d, k]) * t * t + (3 * p[b, k] - p[a, k] - 3 * p[c, k] + p[d, k]) * t * t * t));
+        }
+        return o;
+    }
+    /// Metres to the middle of the river, and the height of the water there.
+    public static float RiverAt(float x, float z, out float level)
+    {
+        float best = 1e9f; level = -99;
+        for (int i = 0; i < river.GetLength(0) - 1; i++)
+        {
+            float ax = river[i, 0], az = river[i, 1], bx = river[i + 1, 0] - ax, bz = river[i + 1, 1] - az, t = Mathf.Clamp01(((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz));
+            float dx = x - ax - bx * t, dz = z - az - bz * t, d = dx * dx + dz * dz; if (d < best) { best = d; level = Mathf.Lerp(river[i, 2], river[i + 1, 2], t); }
+        }
+        return Mathf.Sqrt(best);
     }
 
     static void Calculate()
@@ -217,7 +250,8 @@ public static class Track
     }
 
     /// Terrain height before the road is cut into it.
-    public static float Base(float fx, float fz)
+    public static float Base(float fx, float fz) => Land(fx, fz, false);
+    static float Land(float fx, float fz, bool round)
     {
         double x = fx, z = fz, fade = 1 - SStep(fadeFrom, fadeTo, (float)Math.Sqrt(x * x + z * z));
         double h = 7 * Noise(x / 230 + 9, z / 230) + 2.2 * Noise(x / 70, z / 70 + 5) + .35 * Noise(x / 14, z / 14);
@@ -229,6 +263,12 @@ public static class Track
         for (int k = 0; k < Mesas.GetLength(0); k++)
         {
             double a = x - Mesas[k, 0], b = z - Mesas[k, 1], q = Math.Sqrt(a * a + b * b) / Mesas[k, 3];
+            if (q > 1.7) continue;
+            if (round)
+            {
+                q += .2 * Noise(x / 60, z / 60) + .05 * Noise(x / 19, z / 19); bool outer = Math.Abs(Mesas[k, 0]) + Math.Abs(Mesas[k, 1]) > 640;
+                h += Mesas[k, 2] * (outer ? 1.5 : 1.1) * (1 - SStep(0, 1.35f, (float)q)); continue;
+            }
             if (q > 1.45) continue;
             q += .16 * Noise(x / 34, z / 34) + .05 * Noise(x / 11, z / 11); // uneven outline
             // Two steps of rock with a shelf between them, and a nearly flat top.
@@ -243,7 +283,7 @@ public static class Track
     /// The ground with the beach and sea bed. The road's own height comes from Base, so the coast does not change the circuit.
     static float Ground(float x, float z)
     {
-        float h = Base(x, z), o = Offshore(x, z);
+        float h = Land(x, z, Green), o = Offshore(x, z);
         return o < -45 ? h : Mathf.Lerp(h, Sea - Mathf.Min(6, o < 0 ? .07f * o : .09f * o), SStep(-45, -8, o));
     }
 
@@ -268,6 +308,11 @@ public static class Track
     {
         Loc o = Locate(x, z);
         if (o.d <= Half) return o.y;
-        return Mathf.Lerp(o.y - .1f * SStep(Half, Half + 1.5f, o.d), Ground(x, z), SStep(10, 48, o.d));
+        float h = Mathf.Lerp(o.y - .1f * SStep(Half, Half + 1.5f, o.d), Ground(x, z), SStep(10, 48, o.d));
+        if (river.Length == 0 || o.d < 9) return h;
+        // The river bed and its banks. Nothing changes on the road's own shoulder.
+        float r = RiverAt(x, z, out float level); if (r > 44) return h;
+        float bank = level + (r < RiverHalf ? -1.4f * (1 - r * r / (RiverHalf * RiverHalf)) : .07f * (r - RiverHalf));
+        return Mathf.Lerp(h, bank, (1 - SStep(RiverHalf + 3, 44, r)) * SStep(9, 20, o.d));
     }
 }

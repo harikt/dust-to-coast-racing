@@ -29,7 +29,7 @@ public class Hud : MonoBehaviour
     readonly List<(Race.Entry entry, RectTransform at)> dots = new();
     int count; float elapsed, quickUntil, nextText, nextMap, nextDrive;
     Font font; Transform play, map;
-    Text place, speed, perf, big, list, auto, sound, message, health, brake, brakePad, brakeHalf, hint; Texture2D loud, quiet; RawImage speaker; GameObject viewButton; GameObject buttonPads, tiltPads, tune, gear; bool tuning; RectTransform wheel; Image bar, strip, gasPad, gasHalf, bendLeft, bendRight; Outline speedEdge;
+    Text place, speed, perf, big, list, auto, sound, message, health, brakePad, brakeHalf, hint; Texture2D loud, quiet; RawImage speaker; GameObject viewButton; GameObject buttonPads, tiltPads, tune, gear; bool tuning; RectTransform wheel; Image bar, strip, gasPad, gasHalf, bendLeft, bendRight; Outline speedEdge;
     RectTransform preview; RawImage photo, photoMap; Text title; GameObject menu, finish, credits, resume, leave; UnityEngine.InputSystem.InputAction backKey;
 
     void Awake()
@@ -62,7 +62,6 @@ public class Hud : MonoBehaviour
             var b = Box(play, new Rect(x, .555f, .06f, .11f), new Color(0, 0, 0, .5f)); b.name = name; b.raycastTarget = false; var i = new GameObject("Arrow").AddComponent<RawImage>(); i.texture = Icon(Arrow); i.raycastTarget = false;
             Fit(i.rectTransform, b.transform, new Rect(.5f, .5f, 0, 0)); i.rectTransform.sizeDelta = new Vector2(68, 68); i.rectTransform.localScale = new Vector3(side, 1, 1); return b;
         }
-        brake = Label(play, new Rect(.35f, .56f, .3f, .1f), 60); brake.text = "BRAKE"; brake.color = Warn; brake.fontStyle = FontStyle.Bold; brake.gameObject.AddComponent<Outline>().effectDistance = new Vector2(2, -2);
         var back = Box(play, new Rect(.35f, .845f, .3f, .025f), Dark); back.raycastTarget = false;
         bar = Box(back.transform, new Rect(0, 0, 1, 1), Color.green); bar.raycastTarget = false;
         health = Label(play, new Rect(.35f, .8f, .3f, .04f), 20);
@@ -224,6 +223,10 @@ public class Hud : MonoBehaviour
         if (!on) return Mathf.Min(3.5f - Mathf.Abs(Mathf.Abs(x - 26) - ay) * .7f, 15 - ay);
         float r = Mathf.Sqrt(x * x + y * y); return Mathf.Min(3.2f - Mathf.Min(Mathf.Abs(r - 19), Mathf.Abs(r - 36)), (x - ay) * .7f);
     }
+    static void PlaceArrow(Image box, float x, float y)
+    {
+        var r = box.rectTransform; var at = new Vector2(x, y); if (r.anchorMin == at) return; r.anchorMin = at; r.anchorMax = at + new Vector2(.06f, .11f);
+    }
     // Points to the left.
     static float Arrow(float x, float y) { float ay = Mathf.Abs(y); return Mathf.Max(Mathf.Min((x + 42 - ay) * .7f, 2 - x), Mathf.Min(11 - ay, Mathf.Min(x + 5, 40 - x))); }
     static float Camera(float x, float y)
@@ -367,12 +370,14 @@ public class Hud : MonoBehaviour
         var light = !race.MenuOpen && race.State == Race.Phase.Run && car.Braked ? new Color(.85f, .3f, .1f, .75f) : new Color(0, 0, 0, seat ? .12f : .3f); gasPad.color = gasHalf.color = new Color(0, 0, 0, seat ? .12f : .3f); brakePad.transform.parent.GetComponent<Image>().color = brakeHalf.transform.parent.GetComponent<Image>().color = light;
         brakePad.text = brakeHalf.text = race.State == Race.Phase.Run && !race.Me.Down && car.Sim.WillReverse ? "Reverse" : "Brake";
         string back = race.ReturnText; message.text = over ? "" : back != "" ? back : race.Message; Show(finish, over);
-        // Too fast for the bend ahead: say so, and turn the speed red until it is safe.
+        // Too fast for the bend ahead: the speed is larger, bold and blinks red and white until it is safe, always at full brightness. From the seat Dash shows it.
         bool fast = car.TooFast && race.State == Race.Phase.Run && !race.Me.Down;
         // The arrow comes about 3 seconds before the bend, and changes to the next one shortly before the end of a bend.
-        float v = car.Sim.vx, from = car.Sim.loc.s + Mathf.Max(v, 0) * .4f; int bend = race.State == Race.Phase.Run && !race.Me.Down ? Track.BendAhead(from, fast ? 220 : Mathf.Max(45, v * 2.6f)) : 0;
+        float v = car.Sim.vx, from = car.Sim.loc.s + Mathf.Max(v, 0) * .4f; int bend = race.State == Race.Phase.Run && !race.Me.Down && (seat || message.text == "" && big.text == "") ? Track.BendAhead(from, fast ? 220 : Mathf.Max(45, v * 2.6f)) : 0;
+        // From the seat on the side of the bend; from behind in the middle, under the health bar, where messages appear too.
+        PlaceArrow(bendLeft, seat ? .32f : .47f, seat ? .555f : .675f); PlaceArrow(bendRight, seat ? .62f : .47f, seat ? .555f : .675f);
         Show(bendLeft.gameObject, bend > 0); Show(bendRight.gameObject, bend < 0);
-        Show(brake.gameObject, fast && !seat); speed.color = fast ? Warn : Color.white; speedEdge.enabled = fast;
+        if (fast != speedEdge.enabled) nextText = 0; speedEdge.enabled = fast; speed.color = fast && car.Blink ? Warn : Color.white;
         if (!race.MenuOpen && Time.unscaledTime >= nextMap)
         {
             nextMap = Time.unscaledTime + .1f; if (dots.Count == 0) MakeDots();
@@ -381,7 +386,7 @@ public class Hud : MonoBehaviour
         if (Time.unscaledTime >= nextText)
         {
             nextText = Time.unscaledTime + .2f;
-            speed.text = Mathf.RoundToInt(car.Sim.Speed * 3.6f) + " km/h";
+            int kmh = Mathf.RoundToInt(car.Sim.Speed * 3.6f); speed.text = speedEdge.enabled ? $"<b><size=72>{kmh}</size></b> km/h" : $"{kmh} km/h";
             place.text = $"P{race.Position}/{race.order.Count}   Lap {Mathf.Clamp(race.Me.lap, 1, race.RaceLaps)}/{race.RaceLaps}";
             sound.text = race.sound.Muted ? "Sound off" : "Sound on"; speaker.texture = race.sound.Muted ? quiet : loud;
             auto.text = car.Auto ? "Autopilot\non" : "Autopilot\noff";

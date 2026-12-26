@@ -9,6 +9,9 @@ for d in "$UNITY_DIR" "$ROOT/../../Editors/$EDITOR_VERSION" "/Applications/Unity
 done
 [ -n "$UNITY" ] || die "Unity $EDITOR_VERSION was not found. Set UNITY_DIR to its folder."
 
+# Gradle's cache takes many GB. If there is a Gradle folder beside Projects and Editors, it goes there instead of the home folder.
+if [ -z "$GRADLE_USER_HOME" ] && [ -d "$ROOT/../../Gradle" ]; then export GRADLE_USER_HOME="$(cd "$ROOT/../../Gradle" && pwd)"; fi
+
 # Runs one build method of DesertBuilder without opening the editor window: build <method> <file it makes>
 build() {
   if lsof Temp/UnityLockfile >/dev/null 2>&1; then die "Unity has this project open. Close it first."; fi

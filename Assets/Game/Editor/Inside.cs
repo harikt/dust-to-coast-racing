@@ -11,11 +11,11 @@ public static class Inside
 {
     const string Scene = "Assets/Game/Desert.unity";
 
-    /// Adds it to the finished scene, without building everything again.
+    /// Adds it, and the one of the Dune Ranger, to the finished scene, without building everything again.
     [MenuItem("Game/Add inside view")]
     public static void AddToScene()
     {
-        var scene = EditorSceneManager.OpenScene(Scene); Fit(Object.FindAnyObjectByType<PlayerCar>().vehicles[0]);
+        var scene = EditorSceneManager.OpenScene(Scene); var all = Object.FindAnyObjectByType<PlayerCar>().vehicles; Fit(all[0]); InsideRanger.Fit(all[1]);
         EditorSceneManager.SaveScene(scene); AssetDatabase.SaveAssets(); Debug.Log("Inside view added");
     }
 

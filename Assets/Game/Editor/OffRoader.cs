@@ -278,9 +278,9 @@ public static class OffRoader
         static float Cross(Vector2 a, Vector2 b) => a.x * b.y - a.y * b.x;
     }
 
-    internal static void Tube(Shape s, Vector3 a, Vector3 b, float r)
+    internal static void Tube(Shape s, Vector3 a, Vector3 b, float r, int n = 10)
     {
-        const int n = 10; var d = (b - a).normalized; var u = Vector3.Cross(d, Mathf.Abs(d.y) > .9f ? Vector3.right : Vector3.up).normalized; var w = Vector3.Cross(d, u); int first = s.pos.Count;
+        var d = (b - a).normalized; var u = Vector3.Cross(d, Mathf.Abs(d.y) > .9f ? Vector3.right : Vector3.up).normalized; var w = Vector3.Cross(d, u); int first = s.pos.Count;
         for (int i = 0; i <= n; i++) { float t = i * Mathf.PI * 2 / n; var o = u * Mathf.Cos(t) + w * Mathf.Sin(t); s.V(a + o * r, o); s.V(b + o * r, o); }
         for (int i = 0; i < n; i++) { int q = first + i * 2; s.Tri(q, q + 1, q + 3); s.Tri(q, q + 3, q + 2); }
         foreach (var (c, e) in new[] { (a, -d), (b, d) }) { int k = s.V(c, e); for (int i = 0; i <= n; i++) { float t = i * Mathf.PI * 2 / n; s.V(c + (u * Mathf.Cos(t) + w * Mathf.Sin(t)) * r, e); } for (int i = 0; i < n; i++) s.Tri(k, k + 1 + i, k + 2 + i); }

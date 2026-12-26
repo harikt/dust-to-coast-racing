@@ -2,6 +2,8 @@
 A car racing game for Android, made with Unity: two circuits (2.5 km through the desert and along the sea, 3.6 km through a green valley), 5 rivals, 3 difficulty levels, car damage and touch controls.
 It holds 30 fps on a Samsung Galaxy M21.
 
+**[Get it on Google Play](https://play.google.com/store/apps/details?id=com.tanvish.carracing)**: free, works offline, no ads.
+
 ![Racing side by side with a rival in the green valley](docs/race.png)
 
 | | |

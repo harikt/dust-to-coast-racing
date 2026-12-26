@@ -41,13 +41,13 @@ public class Hud : MonoBehaviour
         var scaler = gameObject.AddComponent<CanvasScaler>(); scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; scaler.referenceResolution = new Vector2(1560, 720); scaler.matchWidthOrHeight = 1;
         gameObject.AddComponent<GraphicRaycaster>();
         play = Group("Play");
-        place = Label(play, new Rect(.12f, .87f, .26f, .11f), 42); place.alignment = TextAnchor.MiddleLeft; speed = Label(play, new Rect(.35f, .87f, .3f, .11f), 42); speedEdge = speed.gameObject.AddComponent<Outline>(); speedEdge.effectDistance = new Vector2(2, -2); speedEdge.enabled = false;
-        perf = Label(play, new Rect(.12f, .8f, .26f, .07f), 24); perf.alignment = TextAnchor.MiddleLeft; big = Label(play, new Rect(.3f, .52f, .4f, .25f), 140);
+        place = Label(play, new Rect(.174f, .87f, .176f, .11f), 42); place.alignment = TextAnchor.MiddleLeft; speed = Label(play, new Rect(.35f, .87f, .3f, .11f), 42); speedEdge = speed.gameObject.AddComponent<Outline>(); speedEdge.effectDistance = new Vector2(2, -2); speedEdge.enabled = false;
+        perf = Label(play, new Rect(.174f, .8f, .176f, .07f), 24); perf.alignment = TextAnchor.MiddleLeft; big = Label(play, new Rect(.3f, .52f, .4f, .25f), 140);
         Button(play, new Rect(.7f, .88f, .09f, .1f), race.OpenMenu).text = "Menu"; Button(play, new Rect(.8f, .88f, .09f, .1f), race.ResetPlayer).text = "Reset";
         loud = Icon((x, y) => Speaker(x, y, true)); quiet = Icon((x, y) => Speaker(x, y, false));
-        speaker = IconButton(play, new Rect(.06f, .88f, .042f, .1f), "Speaker", () => { race.sound.Muted = !race.sound.Muted; nextText = 0; });
+        speaker = IconButton(play, new Rect(.112f, .88f, .042f, .1f), "Speaker", () => { race.sound.Muted = !race.sound.Muted; nextText = 0; });
         // Between the view from behind and the driver's view.
-        var eye = IconButton(play, new Rect(.012f, .88f, .042f, .1f), "Camera", () => car.Inside = !car.Inside); eye.texture = Icon(Camera); viewButton = eye.transform.parent.gameObject;
+        var eye = IconButton(play, new Rect(.045f, .88f, .042f, .1f), "Camera", () => car.Inside = !car.Inside); eye.texture = Icon(Camera); viewButton = eye.transform.parent.gameObject;
         auto = Button(play, new Rect(.9f, .88f, .09f, .1f), car.ToggleAuto);
         buttonPads = Group("Buttons").gameObject; buttonPads.transform.SetParent(play, false); tiltPads = Group("Tilt").gameObject; tiltPads.transform.SetParent(play, false);
         Pad(buttonPads, DriveInput.Left, "<"); Pad(buttonPads, DriveInput.Right, ">"); brakePad = Pad(buttonPads, DriveInput.Brake, "Brake"); gasPad = Pad(buttonPads, DriveInput.Gas, "Gas").transform.parent.GetComponent<Image>();

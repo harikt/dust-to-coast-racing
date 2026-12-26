@@ -221,10 +221,10 @@ public static class OffRoader
     // ---- building blocks
     static List<Vector2> Arc(float z, float y, float r, float from, float to, int n) => Enumerable.Range(0, n + 1).Select(i => { float a = Mathf.Lerp(from, to, (float)i / n) * Mathf.Deg2Rad; return new Vector2(z + Mathf.Cos(a) * r, y + Mathf.Sin(a) * r); }).ToList();
 
-    static void Box(Shape s, float x0, float x1, float y0, float y1, float z0, float z1, float bevel) => Hexa(s, i => new(i.x == 0 ? x0 : x1, i.y == 0 ? y0 : y1, i.z == 0 ? z0 : z1), bevel);
+    internal static void Box(Shape s, float x0, float x1, float y0, float y1, float z0, float z1, float bevel) => Hexa(s, i => new(i.x == 0 ? x0 : x1, i.y == 0 ? y0 : y1, i.z == 0 ? z0 : z1), bevel);
 
     /// A box with any eight corners (at(i) with 0 or 1 per axis) and rounded edges: flat faces, joined by strips that blend the shading.
-    static void Hexa(Shape s, Func<Vector3Int, Vector3> at, float bevel)
+    internal static void Hexa(Shape s, Func<Vector3Int, Vector3> at, float bevel)
     {
         var c = new Vector3[8]; var mid = Vector3.zero; for (int i = 0; i < 8; i++) { c[i] = at(new(i & 1, i >> 1 & 1, i >> 2)); mid += c[i] / 8; }
         var v = new int[8, 3]; // corner, axis of the face
@@ -278,7 +278,7 @@ public static class OffRoader
         static float Cross(Vector2 a, Vector2 b) => a.x * b.y - a.y * b.x;
     }
 
-    static void Tube(Shape s, Vector3 a, Vector3 b, float r)
+    internal static void Tube(Shape s, Vector3 a, Vector3 b, float r)
     {
         const int n = 10; var d = (b - a).normalized; var u = Vector3.Cross(d, Mathf.Abs(d.y) > .9f ? Vector3.right : Vector3.up).normalized; var w = Vector3.Cross(d, u); int first = s.pos.Count;
         for (int i = 0; i <= n; i++) { float t = i * Mathf.PI * 2 / n; var o = u * Mathf.Cos(t) + w * Mathf.Sin(t); s.V(a + o * r, o); s.V(b + o * r, o); }

@@ -29,7 +29,7 @@ public class Hud : MonoBehaviour
     readonly List<(Race.Entry entry, RectTransform at)> dots = new();
     int count; float elapsed, quickUntil, nextText, nextMap, nextDrive;
     Font font; Transform play, map;
-    Text place, speed, perf, big, list, auto, sound, message, health, brakePad, brakeHalf, hint; Texture2D loud, quiet; RawImage speaker; GameObject viewButton; GameObject buttonPads, tiltPads, tune, gear; bool tuning; RectTransform wheel; Image bar, strip, gasPad, gasHalf, bendLeft, bendRight; Outline speedEdge;
+    Text place, speed, perf, big, list, auto, sound, message, health, brakePad, brakeHalf, hint; Texture2D loud, quiet; RawImage speaker; GameObject viewButton; GameObject buttonPads, tiltPads, tune, gear; bool tuning; RectTransform wheel; Image bar, strip, gasPad, gasHalf, bendLeft, bendRight, wayBack; RawImage wayIcon; Texture2D turnIcon, uturnIcon; Outline speedEdge;
     RectTransform preview; RawImage photo, photoMap; Text title; GameObject menu, finish, credits, resume, leave; UnityEngine.InputSystem.InputAction backKey;
 
     void Awake()
@@ -62,6 +62,9 @@ public class Hud : MonoBehaviour
             var b = Box(play, new Rect(x, .555f, .06f, .11f), new Color(0, 0, 0, .5f)); b.name = name; b.raycastTarget = false; var i = new GameObject("Arrow").AddComponent<RawImage>(); i.texture = Icon(Arrow); i.raycastTarget = false;
             Fit(i.rectTransform, b.transform, new Rect(.5f, .5f, 0, 0)); i.rectTransform.sizeDelta = new Vector2(68, 68); i.rectTransform.localScale = new Vector3(side, 1, 1); return b;
         }
+        // Facing away from the road: which way to turn to get back to it.
+        wayBack = Box(play, new Rect(0, 0, .08f, .16f), Orange); wayBack.name = "Way back"; wayBack.raycastTarget = false; turnIcon = Icon(TurnSign); uturnIcon = Icon(UTurnSign);
+        wayIcon = new GameObject("Sign").AddComponent<RawImage>(); wayIcon.color = Color.black; wayIcon.raycastTarget = false; Fit(wayIcon.rectTransform, wayBack.transform, new Rect(.5f, .5f, 0, 0)); wayIcon.rectTransform.sizeDelta = new Vector2(100, 100); wayBack.gameObject.SetActive(false);
         var back = Box(play, new Rect(.35f, .845f, .3f, .025f), Dark); back.raycastTarget = false;
         bar = Box(back.transform, new Rect(0, 0, 1, 1), Color.green); bar.raycastTarget = false;
         health = Label(play, new Rect(.35f, .8f, .3f, .04f), 20);
@@ -223,12 +226,26 @@ public class Hud : MonoBehaviour
         if (!on) return Mathf.Min(3.5f - Mathf.Abs(Mathf.Abs(x - 26) - ay) * .7f, 15 - ay);
         float r = Mathf.Sqrt(x * x + y * y); return Mathf.Min(3.2f - Mathf.Min(Mathf.Abs(r - 19), Mathf.Abs(r - 36)), (x - ay) * .7f);
     }
-    static void PlaceArrow(Image box, float x, float y)
+    static void PlaceArrow(Image box, float x, float y, float w = .06f, float h = .11f)
     {
-        var r = box.rectTransform; var at = new Vector2(x, y); if (r.anchorMin == at) return; r.anchorMin = at; r.anchorMax = at + new Vector2(.06f, .11f);
+        var r = box.rectTransform; var at = new Vector2(x, y); if (r.anchorMin == at) return; r.anchorMin = at; r.anchorMax = at + new Vector2(w, h);
     }
     // Points to the left.
     static float Arrow(float x, float y) { float ay = Mathf.Abs(y); return Mathf.Max(Mathf.Min((x + 42 - ay) * .7f, 2 - x), Mathf.Min(11 - ay, Mathf.Min(x + 5, 40 - x))); }
+    // Up, and in a curve to the left.
+    static float TurnSign(float x, float y)
+    {
+        float r = Mathf.Sqrt(x * x + (y + 14) * (y + 14)), up = Mathf.Min(8 - Mathf.Abs(x - 24), Mathf.Min(-13 - y, y + 40)), curve = Mathf.Min(8 - Mathf.Abs(r - 24), Mathf.Min(x + 1, y + 15));
+        float across = Mathf.Min(8 - Mathf.Abs(y - 10), Mathf.Min(1 - x, x + 16)), head = Mathf.Min((x + 40 - Mathf.Abs(y - 10)) * .7f, -14 - x);
+        return Mathf.Max(Mathf.Max(up, curve), Mathf.Max(across, head));
+    }
+    // Up, round to the left and back down.
+    static float UTurnSign(float x, float y)
+    {
+        float r = Mathf.Sqrt(x * x + (y - 8) * (y - 8)), curve = Mathf.Min(8 - Mathf.Abs(r - 21), y - 7), up = Mathf.Min(8 - Mathf.Abs(x - 21), Mathf.Min(9 - y, y + 38));
+        float down = Mathf.Min(8 - Mathf.Abs(x + 21), Mathf.Min(9 - y, y + 14)), head = Mathf.Min((y + 38 - Mathf.Abs(x + 21)) * .7f, -13 - y);
+        return Mathf.Max(Mathf.Max(curve, up), Mathf.Max(down, head));
+    }
     static float Camera(float x, float y)
     {
         float ax = Mathf.Abs(x), r = Mathf.Sqrt(x * x + y * y), body = Mathf.Max(Mathf.Min(40 - ax, Mathf.Min(22 - y, y + 28)), Mathf.Min(16 - ax, Mathf.Min(32 - y, y))), glass = Mathf.Min(17 - r, r - 10);
@@ -343,7 +360,7 @@ public class Hud : MonoBehaviour
         else leave.SetActive(true);
     }
 
-    static readonly Color Warn = new Color(1, .25f, .2f);
+    static readonly Color Warn = new Color(1, .25f, .2f), Orange = new Color(1, .62f, .05f, .9f);
 
     void LateUpdate()
     {
@@ -355,7 +372,7 @@ public class Hud : MonoBehaviour
         {
             // Once a second: what the player is doing and where. lat = metres from the middle of the road, + is left.
             nextDrive = Time.unscaledTime + 1; var c = car.Sim; var b = DriveInput.Read();
-            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "DRIVE t={0:F0} s={1:F0} lat={2:F1} kmh={3:F0} gas={4:F1} brake={5:F1} steer={6:F1} sand={7} hp={8:F0} turned={9:F1} set={10}/{11}/{12} aid={13}/{14}/{15} inside={16}", race.Clock, c.loc.s, c.loc.lat, c.vx * 3.6f, b.gas, b.brake, b.steer, c.dirt ? 1 : 0, c.hp, DriveInput.Turned, DriveInput.Full, DriveInput.Middle, DriveInput.Fast, car.HelpOn ? 1 : 0, car.BrakeLevel, car.Braked ? 1 : 0, car.Inside ? 1 : 0);
+            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "DRIVE t={0:F0} s={1:F0} lat={2:F1} kmh={3:F0} gas={4:F1} brake={5:F1} steer={6:F1} sand={7} hp={8:F0} turned={9:F1} set={10}/{11}/{12} aid={13}/{14}/{15} inside={16} road={17:F0} way={18}", race.Clock, c.loc.s, c.loc.lat, c.vx * 3.6f, b.gas, b.brake, b.steer, c.dirt ? 1 : 0, c.hp, DriveInput.Turned, DriveInput.Full, DriveInput.Middle, DriveInput.Fast, car.HelpOn ? 1 : 0, car.BrakeLevel, car.Braked ? 1 : 0, car.Inside ? 1 : 0, PlayerCar.RoadAt(c), car.WayBack); // road = degrees to the road, + is left
         }
         if (count < frames.Length) frames[count++] = dt;
         elapsed += dt;
@@ -366,16 +383,20 @@ public class Hud : MonoBehaviour
         bool tilt = DriveInput.Tilting; if (!race.MenuOpen) tuning = false; Show(gear, tilt && race.MenuOpen); Show(tune, tilt && race.MenuOpen && tuning); Show(buttonPads, !tilt); Show(tiltPads, tilt); bool seat = car.Inside; Show(viewButton, car.view.inside); Show(hint.gameObject, tilt && counting && PlayerPrefs.GetInt("tiltRaces", 0) <= 3); // only in the first races
         Show(speed.gameObject, !seat); Show(wheel.parent.gameObject, !seat); // the car has its own instruments and wheel
         if (tilt && !race.MenuOpen) wheel.anchorMin = wheel.anchorMax = new Vector2(.5f - .5f * (counting || car.Auto ? 0 : DriveInput.Read().steer), .5f);
-        // The brake box lights up while the game brakes for the player.
-        var light = !race.MenuOpen && race.State == Race.Phase.Run && car.Braked ? new Color(.85f, .3f, .1f, .75f) : new Color(0, 0, 0, seat ? .12f : .3f); gasPad.color = gasHalf.color = new Color(0, 0, 0, seat ? .12f : .3f); brakePad.transform.parent.GetComponent<Image>().color = brakeHalf.transform.parent.GetComponent<Image>().color = light;
+        int way = race.State == Race.Phase.Run && !race.Me.Down ? car.WayBack : 0;
+        // The brake box lights up while the game brakes for the player, and when reversing leads back to the road.
+        var light = !race.MenuOpen && race.State == Race.Phase.Run && car.Braked ? new Color(.85f, .3f, .1f, .75f) : way != 0 && car.RoadBehind && car.Sim.WillReverse ? Orange : new Color(0, 0, 0, seat ? .12f : .3f); gasPad.color = gasHalf.color = new Color(0, 0, 0, seat ? .12f : .3f); brakePad.transform.parent.GetComponent<Image>().color = brakeHalf.transform.parent.GetComponent<Image>().color = light;
         brakePad.text = brakeHalf.text = race.State == Race.Phase.Run && !race.Me.Down && car.Sim.WillReverse ? "Reverse" : "Brake";
         string back = race.ReturnText; message.text = over ? "" : back != "" ? back : race.Message; Show(finish, over);
         // Too fast for the bend ahead: the speed is larger, bold and blinks red and white until it is safe, always at full brightness. From the seat Dash shows it.
         bool fast = car.TooFast && race.State == Race.Phase.Run && !race.Me.Down;
         // The arrow comes about 3 seconds before the bend, and changes to the next one shortly before the end of a bend.
-        float v = car.Sim.vx, from = car.Sim.loc.s + Mathf.Max(v, 0) * .4f; int bend = race.State == Race.Phase.Run && !race.Me.Down && (seat || message.text == "" && big.text == "") ? Track.BendAhead(from, fast ? 220 : Mathf.Max(45, v * 2.6f)) : 0;
+        float v = car.Sim.vx, from = car.Sim.loc.s + Mathf.Max(v, 0) * .4f; int bend = way == 0 && race.State == Race.Phase.Run && !race.Me.Down && (seat || message.text == "" && big.text == "") ? Track.BendAhead(from, fast ? 220 : Mathf.Max(45, v * 2.6f)) : 0;
         // From the seat on the side of the bend; from behind in the middle, under the health bar, where messages appear too.
         PlaceArrow(bendLeft, seat ? .32f : .47f, seat ? .555f : .675f); PlaceArrow(bendRight, seat ? .62f : .47f, seat ? .555f : .675f);
+        // Never together with the bend arrow. From behind it stands over the car, below the messages.
+        Show(wayBack.gameObject, way != 0);
+        if (way != 0) { PlaceArrow(wayBack, !seat ? .46f : way > 0 ? .3f : .62f, seat ? .53f : .49f, .08f, .16f); wayIcon.texture = Mathf.Abs(way) == 2 ? uturnIcon : turnIcon; wayIcon.rectTransform.localScale = new Vector3(way > 0 ? 1 : -1, 1, 1); }
         Show(bendLeft.gameObject, bend > 0); Show(bendRight.gameObject, bend < 0);
         if (fast != speedEdge.enabled) nextText = 0; speedEdge.enabled = fast; speed.color = fast && car.Blink ? Warn : Color.white;
         if (!race.MenuOpen && Time.unscaledTime >= nextMap)

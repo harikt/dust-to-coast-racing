@@ -22,6 +22,11 @@ public class PlayerCar : MonoBehaviour
     public bool Braked => Time.time < brakedUntil;
     float brakedUntil, settling; const float SettleTime = 1.5f; // after being put back, tilt steering comes in over this time
     public CarSim Sim => view.sim;
+    /// While the car faces well away from the road: 1 turn left, 2 U-turn to the left, -1 and -2 the same to the right. Otherwise 0.
+    public int WayBack { get; private set; }
+    /// True with WayBack when reversing leads back to the road.
+    public bool RoadBehind { get; private set; }
+    float lostFor;
     /// The driver's view instead of the one from behind. Remembered; only for vehicles that have one.
     public bool Inside { get => seat && view.inside; set { seat = value; PlayerPrefs.SetInt("inside", value ? 1 : 0); } }
     bool seat; CarView seated;
@@ -66,7 +71,7 @@ public class PlayerCar : MonoBehaviour
     /// Call after the car has been moved to a new place.
     public void Snap()
     {
-        yaw = Sim.h; steerIn = brakeIn = lean = brakedUntil = 0; settling = SettleTime; pilot.Forget(); view.Settle();
+        WayBack = 0; RoadBehind = false; lostFor = 0; yaw = Sim.h; steerIn = brakeIn = lean = brakedUntil = 0; settling = SettleTime; pilot.Forget(); view.Settle();
         camY = view.transform.position.y + view.eyeUp; Follow(0);
     }
 
@@ -125,6 +130,25 @@ public class PlayerCar : MonoBehaviour
         level == 1 ? Mathf.Clamp((s.vx - 3 - Driver.SafeSpeed(s.loc.s + s.vx * .1f, 10.8f, 8, true)) / 5, -1, .4f) :
         Mathf.Clamp((s.vx - Driver.SafeSpeed(s.loc.s + s.vx * .25f, 10.3f, 6.5f, true)) / 4, -1, .7f);
 
+    /// Where the road goes on, in degrees from the way the car points: + is left. Looks further ahead at speed, so that running wide is not taken for being lost.
+    public static float RoadAt(CarSim s)
+    {
+        int q = Track.Mod(s.loc.i + Mathf.RoundToInt((12 + Mathf.Max(s.vx, 0) * .5f) / Track.Ds));
+        return Mathf.DeltaAngle(s.h * Mathf.Rad2Deg, Mathf.Atan2(Track.X[q] - s.x, Track.Z[q] - s.z) * Mathf.Rad2Deg);
+    }
+
+    // The limits differ for showing and hiding, so that the sign does not flicker.
+    void FindRoad(float dt)
+    {
+        var s = Sim; float to = RoadAt(s), off = Mathf.Abs(to); lostFor = off > (WayBack != 0 ? 30 : 50) ? lostFor + dt : 0;
+        if (lostFor <= 0 || WayBack == 0 && lostFor < .5f) { WayBack = 0; RoadBehind = false; return; }
+        int side = WayBack != 0 && off > 150 ? System.Math.Sign(WayBack) : to > 0 ? 1 : -1; // straight behind, both sides are as good: keep the first
+        WayBack = side * (off > (Mathf.Abs(WayBack) == 2 ? 105 : 120) ? 2 : 1);
+        // How much the car points out from the middle of the road, 1 = straight out: with its nose against a rail it has to reverse as well.
+        int i = s.loc.i; float outward = (Mathf.Sin(s.h) * Track.TZ[i] - Mathf.Cos(s.h) * Track.TX[i]) * Mathf.Sign(s.loc.lat);
+        RoadBehind = Mathf.Abs(WayBack) == 2 || Mathf.Abs(s.loc.lat) > 3 && outward > .7f;
+    }
+
     static bool Warn(CarSim s, bool was) => s.vx > 12 && s.vx > Driver.SafeSpeed(s.loc.s + s.vx * .5f, 10.8f, 8, true) + (was ? 0 : 1.5f);
 
     /// Behind the menu: the car stands to the right of the panel.
@@ -142,6 +166,7 @@ public class PlayerCar : MonoBehaviour
         bool fast = !Auto && Warn(Sim, TooFast); if (fast && !TooFast) fastSince = Time.time; TooFast = fast;
         if (Auto)
         {
+            WayBack = 0; RoadBehind = false; lostFor = 0;
             Sim.steady = false;
             pilot.Drive(Sim, cars, dt, out float angle, out float gas, out float brake);
             Sim.Step(dt, angle, gas, brake, true);
@@ -159,6 +184,7 @@ public class PlayerCar : MonoBehaviour
         leanTo = c.tilt ? steerIn : 0;
         // The brake wins when a thumb rests on both pedals.
         Sim.Step(dt, steer, c.brake > .1f ? 0 : c.gas * Mathf.Clamp01(-ease * 2), brakeIn);
+        FindRoad(dt);
     }
 
     /// Back from the menu to the vehicle in the race.

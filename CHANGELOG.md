@@ -1,6 +1,9 @@
 # Changes
 Release notes, newest first.
 
+## Next version
+Facing away from the road after a hit: a sign shows which way to turn, and Reverse lights up when it leads back.
+
 ## 1.4.0 (2026-12-27)
 A second vehicle: the Dune Ranger, an off-roader.
 A view from the driver's seat, with working instruments, for both vehicles.

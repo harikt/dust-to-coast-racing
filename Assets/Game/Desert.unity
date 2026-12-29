@@ -10879,7 +10879,7 @@ MonoBehaviour:
   title: Dune Ranger
   about: Strong start, tough, better on sand
   wheelRadius: 0.43
-  lean: 1.5
+  lean: 1
   eyeUp: 3
   eyeBack: 7
   lookUp: 1.35

@@ -122,7 +122,7 @@ public static class OffRoader
     {
         var root = new GameObject("DuneRanger").transform; var body = new GameObject("Body").transform; body.SetParent(root, false);
         var v = root.gameObject.AddComponent<CarView>(); v.body = body; v.steerPivots = new Transform[4]; v.spinPivots = new Transform[4];
-        v.title = "Dune Ranger"; v.about = "Strong start, tough, better on sand"; v.wheelRadius = WheelRadius; v.lean = 1.5f; v.voice = .8f;
+        v.title = "Dune Ranger"; v.about = "Strong start, tough, better on sand"; v.wheelRadius = WheelRadius; v.lean = 1; v.voice = .8f;
         v.eyeUp = 3; v.eyeBack = 7; v.lookUp = 1.35f; // high enough to see the cars ahead over the roof
         v.power = Power; v.traction = Traction; v.drag = Drag; v.sandDrag = SandDrag; v.sandGrip = SandGrip; v.frail = Frail;
         string[] names = { "WheelFrontL", "WheelFrontR", "WheelRearL", "WheelRearR" };
